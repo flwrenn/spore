@@ -1,0 +1,133 @@
+<!-- Can a host lose capacity without interrupting jobs or overbooking the next slot? -->
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared runners · Capacity lab</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light dark;--txt:var(--foreground,light-dark(#142824,#eef3f1));--line:var(--border,light-dark(#cddbd6,#344b44));--sub:var(--muted-foreground,light-dark(#4a625a,#becfc8));--paper:var(--card,light-dark(#f8faf8,#18211f));--tint:var(--secondary,light-dark(#eaf2ef,#23332e));--hi:var(--chart-2,light-dark(#14775f,#60ddbb));--other:var(--chart-1,light-dark(#385aaa,#99b9fc));--r:var(--radius,12px)}
+body{margin:0;color:var(--txt);font:14px/1.45 var(--font-sans,system-ui,sans-serif)}
+main{max-width:760px;margin:auto}
+article{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+h1,h2,p{margin:0}h1{font-size:21px;letter-spacing:-.5px}h2{font-size:14px}small,.hint{color:var(--sub);font-size:13px}
+.row,.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.row{justify-content:space-between}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+input,button,select{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);padding:7px 10px;border-radius:8px}
+input{display:block;width:100%;margin-top:5px;font:550 16px var(--font-mono,monospace);background:var(--background,transparent)}
+input:invalid{outline:2px solid var(--destructive,#b95522)}
+button,select{cursor:pointer;font-size:13px;font-weight:550}
+button:hover,select:hover{background:var(--tint)}button:disabled{opacity:.55;cursor:default}
+button.main{background:var(--primary,light-dark(#145b46,#83e6ba));color:var(--primary-foreground,light-dark(white,#12251f));border-color:transparent}
+label{font-size:13px;font-weight:520;min-width:0}
+select{max-width:100%;background:var(--paper)}
+:focus-visible{outline:2px solid var(--hi);outline-offset:3px}
+summary{cursor:pointer;font-weight:550}
+.result{padding:16px;background:var(--tint);border-radius:var(--r);margin:14px 0}
+#cap{font:650 34px var(--font-mono,monospace);letter-spacing:-1px}
+.meter{display:flex;gap:4px;margin:10px 0 6px}
+.meter span{height:6px;border-radius:5px;background:var(--line);flex:1}
+.meter .fill{background:var(--hi)}
+#why{font-size:13px}.state{display:grid;grid-template-columns:100px 1fr;gap:8px;align-items:center;margin:10px 0}
+ol{list-style:none;padding:0;margin:0;display:flex;gap:6px;flex-wrap:wrap;min-height:27px}
+li{font:600 13px/1.35 var(--font-mono,monospace);padding:4px 8px;border-radius:6px;border:1px solid color-mix(in srgb,var(--owner) 55%,transparent);background:color-mix(in srgb,var(--owner) 12%,transparent)}
+.a{--owner:var(--hi)}.b{--owner:var(--other)}
+#why.warn{font-weight:650}#next{margin-bottom:10px;font-size:13px}details{border-top:1px solid var(--line);padding-top:10px;margin-top:12px}
+a{color:inherit;text-underline-offset:3px;font-size:13px}pre{font:12px/1.4 var(--font-mono,monospace);overflow:auto}
+@media(max-width:550px){.grid{grid-template-columns:1fr 1fr}.state{grid-template-columns:1fr}.row{gap:6px}h1{font-size:18px}.result{padding:16px}.actions{gap:6px}button{padding:7px 9px}}
+</style></head>
+<body><main><article>
+<header class="row"><h1 data-t="title"></h1><button id="lang">Français</button></header>
+<p class="hint" data-t="intro"></p>
+<form id="settings">
+<div class="grid">
+<label><span data-t="cpu"></span><input id="cpu" type="number" min="0" max="1024" value="4" required></label>
+<label><span data-t="ram"></span><input id="ram" type="number" min="0" max="65536" value="8" required></label>
+<label><span data-t="disk"></span><input id="disk" type="number" min="0" max="1048576" value="48" required></label>
+<label><span data-t="max"></span><input id="max" type="number" min="0" max="64" value="1" required></label>
+</div></form>
+<p class="hint" data-t="shape"></p>
+<div class="result" aria-live="polite">
+<div class="row"><div><strong id="cap"></strong> <b id="units"></b></div>
+<select id="policy" aria-label="Scheduling policy"><option value="budget" data-t="adaptive"></option><option value="fixed" data-t="fixed"></option></select></div>
+<div class="meter" id="meter" aria-hidden="true"></div>
+<p id="why"></p></div>
+<div class="row"><h2 data-t="queue"></h2><small id="count"></small></div>
+<div class="state"><span data-t="active"></span><ol id="active"></ol><span data-t="waiting"></span><ol id="waiting"></ol></div>
+<p id="next" aria-live="polite"></p>
+<div class="actions"><button id="finish" class="main" data-t="finish"></button><button id="less" data-t="less"></button><button id="pause" data-t="pause"></button><button id="reset" data-t="reset"></button></div>
+<details><summary data-t="detail"></summary><p class="hint" data-t="description"></p><a id="download" data-t="download" download="capacity.example.json"></a><pre id="preview"></pre></details>
+</article></main>
+<script>
+const example = {"schema_version":1,"linux":{"max_jobs":1,"budget":{"vcpu":4,"ram_gib":8,"workspace_gib":48},"per_job":{"vcpu":2,"ram_gib":4,"workspace_gib":24}},"diagnostics":{"retention_days":7,"quota_gib":2}}
+const labels={
+title:["Linux runner capacity","Capacité des runners Linux"],
+intro:["Offline example. Enter only the resources reserved for CI, after NAS services and logs.","Exemple hors ligne. Indique les ressources réservées à la CI, hors services du NAS et journaux."],
+cpu:["vCPUs","vCPU"],ram:["RAM · GiB","RAM · Gio"],disk:["Workspace · GiB","Disque · Gio"],max:["Job limit","Limite de tâches"],
+shape:["Example per job · 2 vCPUs, 4 GiB RAM, 24 GiB disk. Start with one job.","Par tâche dans cet exemple · 2 vCPU, 4 Gio de RAM, 24 Gio de disque. Une tâche au départ."],
+one:["job at a time","tâche à la fois"],jobs:["jobs at a time","tâches à la fois"],download:["Save draft JSON","Enregistrer le fichier JSON"],adaptive:["Use resource limits","Respecter les ressources"],fixed:["Fixed limit only","Limite fixe seule"],
+queue:["Two owners · A and B","Deux propriétaires · A et B"],active:["Running","En cours"],waiting:["Next up","À venir"],
+finish:["Finish one job","Terminer une tâche"],less:["Try a RAM cut","Réduire la RAM"],pause:["Pause intake","Suspendre"],resume:["Resume intake","Reprendre"],reset:["Reset","Réinitialiser"],
+detail:["View draft configuration","Voir la configuration proposée"],
+description:["Example file for discussion only. The fixed comparison never changes the proposed resource policy. Log space is separate.","Exemple à discuter. La comparaison avec la limite fixe ne modifie pas la règle proposée. Les journaux ont un espace réservé distinct."],
+invalid:["Enter whole numbers within the field limits. Scheduling is paused.","Saisis des nombres entiers valides. Les départs sont suspendus."],
+unsafe:["The fixed limit exceeds the budget. Safe capacity","La limite fixe dépasse le budget. Capacité sûre"],
+limited:["Limited by","Limite imposée par"],zero:["No new jobs. Existing jobs can finish.","Aucun nouveau départ. Les tâches en cours peuvent se terminer."],
+draining:["Capacity decreased. Finish existing jobs before another starts.","Capacité réduite. Les tâches en cours continuent avant tout nouveau départ."],
+all:["All jobs finished. Reset to replay.","Terminé. Réinitialise pour recommencer."],
+pending:["For the RAM example, compare both policies in the menu above.","Pour le cas de la RAM, compare les deux règles dans le menu."],
+suspended:["New jobs are paused. Current jobs keep their resources.","Départs suspendus. Les tâches en cours gardent leurs ressources."],
+done:["finished","terminées"],click:["Finish a job to simulate cleanup and release its resources.","Termine une tâche pour simuler le nettoyage et libérer ses ressources."]};
+const el=id=>document.getElementById(id)
+let french=0, waiting, running, completed, paused, turn
+const tr=k=>labels[k][french]
+function reset(){waiting=[['A1','A2','A3','A4'],['B1','B2']];turn=0;running=[];completed=0;paused=false}
+function take(q,preferred){
+ const owner=q[preferred].length?preferred:1-preferred
+ return [q[owner].shift(),1-owner]
+}
+function order(){
+ const q=waiting.map(row=>row.slice()), result=[]
+ let t=turn
+ while(q.some(row=>row.length)){
+  const [id,next]=take(q,t);result.push(id);t=next
+ }
+ return result
+}
+function showJobs(id,list){el(id).replaceChildren(...list.map(s=>{let item=document.createElement('li');item.className=s[0].toLowerCase();item.textContent=s;return item}));if(!list.length)el(id).textContent='–'}
+function draw(){
+ document.documentElement.lang=french?'fr':'en';el("lang").textContent=french?"English":"Français"
+ document.querySelectorAll('[data-t]').forEach(x=>x.textContent=tr(x.dataset.t))
+ el('pause').textContent=tr(paused?'resume':'pause')
+ const valid=el('settings').checkValidity()
+ const [cpu,ram,disk,limit]=['cpu','ram','disk','max'].map(id=>el(id).valueAsNumber)
+ const limits=[Math.floor(cpu/2),Math.floor(ram/4),Math.floor(disk/24),limit]
+ const safe=Math.min(...limits), comparison=el('policy').value==='fixed'
+ const cap=valid?(comparison?limit:safe):0
+ const over=valid&&cap>safe
+ if(!paused)while(running.length<cap&&waiting.some(row=>row.length)){
+  const [id,next]=take(waiting,turn);running.push(id);turn=next
+ }
+ el('units').textContent=tr(cap===1?'one':'jobs')
+ el('cap').textContent=valid?cap:'?'
+ el('meter').innerHTML=Array.from({length:valid?Math.max(limit,1):1},(_,i)=>'<span class="'+(i<cap?'fill':'')+'"></span>').join('')
+ const binding=['cpu','ram','disk','max'].filter((_,i)=>limits[i]===safe).map(k=>tr(k).split(' ·')[0])
+ el('why').className=over?'warn':''
+ el('why').textContent=!valid?tr('invalid'):over?tr('unsafe')+' · '+safe:!cap?tr('zero'):tr('limited')+' · '+(comparison?tr('max'):binding.join(', '))
+ showJobs('active',running);showJobs('waiting',order())
+ el('count').textContent=completed+' / 6 '+tr('done')
+ el('next').textContent=completed===6?tr('all'):paused?tr('suspended'):running.length>cap?tr('draining'):!cap?tr('pending'):tr('click')
+ el('finish').disabled=!running.length
+ const draft=JSON.parse(JSON.stringify(example))
+ draft.linux.max_jobs=limit;draft.linux.budget={vcpu:cpu,ram_gib:ram,workspace_gib:disk}
+ el('preview').textContent=valid?JSON.stringify(draft,null,2):tr('invalid')
+ el('download').hidden=!valid
+ el('download').href='data:application/json;charset=utf-8,'+encodeURIComponent(el('preview').textContent+'\n')
+}
+el('lang').onclick=()=>{french=1-french;draw()}
+el('settings').onsubmit=e=>e.preventDefault()
+el('settings').oninput=draw;el('policy').onchange=draw
+el('finish').onclick=()=>{if(running.length){running.shift();completed++;draw()}}
+el('pause').onclick=()=>{paused=!paused;draw()}
+el('reset').onclick=()=>{el('settings').reset();el('policy').value='budget';reset();draw()}
+el('less').onclick=()=>{el('settings').reset();reset();el('max').value=2;draw();el('ram').value=4;draw()}
+reset();draw()
+</script></body></html>

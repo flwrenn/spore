@@ -1,0 +1,110 @@
+# Ship a configurable runner service for shared hardware
+
+Build a Linux pilot that accepts selected GitHub repositories, gives each clean VM at most one job, and frees its resources after verified cleanup. Each owner controls registration. The NAS owner controls capacity. The developer’s Mac can stay off.
+
+**Status** · Design only. P1 through P6 are proposed pull request IDs. All paths below describe future work. Nothing has been installed or registered.
+
+## Delivery order
+
+Land P1 first. P2 and P3 can branch independently from trunk after P1. P4 depends on P2. P5 joins P3 and P4. P6 packages the result. Changes to operator interactions need the operator’s review before merge. Obtain a fresh security review of authentication, access control and destructive cleanup before use.
+
+| ID | Depends on | Files owned | Result |
+| --- | --- | --- | --- |
+| P1 | Current trunk | `config/`, `cmd/runnerctl/`, `internal/config/`, `internal/contracts/` | Offline configuration check |
+| P2 | P1 | `internal/scheduler/`, `fixtures/queue/` | Fair scheduling and durable reservations |
+| P3 | P1 | `cmd/owner-agent/`, `internal/github/`, `examples/workflows/` | One owner's registration service |
+| P4 | P2 | `internal/hosts/`, `images/linux/`, `internal/diagnostics/` | Disposable VM and verified cleanup |
+| P5 | P3, P4 | `cmd/scheduler/`, `integration/`, `docs/pilot.md` | Two owners sharing one Linux slot |
+| P6 | P5 | `deploy/`, `docs/operations.md`, `docs/releases.md`, `docs/evidence/` | Installable release, recovery drill and portfolio report |
+
+## Design choices
+
+Keep two programs. A small owner agent runs outside the NAS on an existing, approved, reachable host. One scheduler manages capacity on the NAS side. Keep the GitHub App key in the owner agent. Keep VM management on a trusted management network. Neither credential enters a build VM.
+
+| Decision | Choice | Tradeoff |
+| --- | --- | --- |
+| Capacity | Operator budget and an explicit ceiling | The operator updates the budget after a hardware or workload change. Installing RAM does not silently increase load. |
+| Registration | Each owner's agent requests [one-job configurations](https://docs.github.com/en/rest/actions/self-hosted-runners#create-configuration-for-a-just-in-time-runner-for-a-repository) for selected repositories | Each agent must be reachable for new jobs. The API requires repository administration write access. |
+| Assignment | Start with polling for eligible queued jobs and a repository-specific registration | Polling adds delay and consumes API requests. A registration permits a matching job in that repository. It cannot reserve a particular GitHub job ID. |
+| Isolation | One disposable Linux VM per job, with Docker inside the guest | VM startup takes time. Reusing the NAS Docker socket would give job code control over the host. |
+| Portability | One host interface with a simulated implementation and a version-specific VM provider | Support the actual NAS version first. Revisit native Windows and Mac hosts only when existing machines and licenses are confirmed. |
+
+### Configuration contract
+
+Use [capacity.example.json](capacity.example.json) as a proposed versioned format. These are sample values for the simulation. The NAS owner sets the production values after measuring available resources. Keep host addresses, template identifiers, pool identifiers and the private network configuration in a separate site file. Each owner stores their repository selection with their agent. Keep credentials in protected storage outside all three files.
+
+For a single uniform worker profile, compute the planned number of simultaneous jobs as follows.
+
+```text
+slots = min(max_jobs,
+            floor(budget.vcpu          / per_job.vcpu),
+            floor(budget.ram_gib       / per_job.ram_gib),
+            floor(budget.workspace_gib / per_job.workspace_gib))
+```
+
+The budget is the share available for CI after the NAS, other services, diagnostics and an agreed safety reserve. Per-job values include VM overhead. A zero budget or zero ceiling stops starts. The host can veto a start if actual free resources are insufficient. Unavailable telemetry pauses provisioning. Prevent two workers from spending the same free space by reserving resources before boot.
+
+| Change | Operator action | Expected behavior |
+| --- | --- | --- |
+| Less RAM or smaller parallel limit | Validate, preview and apply a lower budget before reducing hardware | Stop replacing jobs until commitments fit. Drain fully before a physical outage. |
+| Extra capacity | Raise the approved budget after a one-job load check | Only future starts use the new allowance. |
+| New per-job size, VM template, disk pool or network | Pause, drain, validate the new target and run a canary | Keep previous settings available for rollback. Never move a live workspace. |
+| New repository or owner | Approve the owner connection and explicitly select the repository | Existing GitHub visibility is unchanged. Unknown repositories stay disabled. |
+| Revoke access | Stop new grants and invalidate pending registrations | Verify no idle runner remains. Handle already-running jobs explicitly. |
+| Invalid file or stale configuration | Reject the change, report the reason and require a fresh preview | No partial update. Preserve a safe pause across restarts. |
+
+## P1 · Make capacity changes reviewable
+
+- [ ] Start on trunk. Implement the validator, read-only preview and host contracts at the P1 paths above. Use one versioned data model for the CLI and scheduler.
+- [ ] Reject unknown fields, unsupported versions, fractional capacities, negative budgets, missing units and zero worker costs. Show current and proposed limits, the limiting resource, active commitments and whether the change requires draining.
+- [ ] Unit check. The supplied example yields one slot. Raising the ceiling to two permits two. Reducing RAM to 4 GiB permits one. No workspace permits zero.
+- [ ] Live check. Run the proposed `runnerctl plan` offline against the saved configuration, then a malformed copy. The first explains the limit. The second exits unsuccessfully and changes no state.
+- [ ] Performance check. Record the trunk preview time on the same laptop before changes, or mark the first version as the baseline. Use the same input for ten trials. Fail a local preview taking over one second. This proposed threshold keeps an interactive command responsive.
+
+## P2 · Share slots fairly
+
+- [ ] After P1, implement the P2 queue fixtures and a single scheduling loop. Persist owner order, reservations and worker identifiers. Rotate by owner, then repository. Allow spare capacity to go to an owner with work.
+- [ ] Count reservations through boot, running, log export and cleanup. Return a slot only after verified cleanup. On restart, reconcile actual resources before accepting work. Quarantine ambiguous ownership. Do not retry destructive operations against unknown disks.
+- [ ] Unit check. Simulate duplicate demand, cancellation, offline owners, a two-to-one budget cut, an interrupted cleanup and a scheduler restart.
+- [ ] Live check. Run the scheduler against a fake VM provider with two owners. The next eligible owner gets the next free slot. Pausing and resuming loses no queued demand.
+- [ ] Performance check. Record the trunk dispatch trace against the same backlog. With two continuously ready owners, fail if either waits through more than one eligible grant to the other. Exclude active work already running before both became ready.
+
+## P3 · Keep repository access under each owner's control
+
+- [ ] After P1, implement the P3 owner agent and sample opt-in workflow. Confirm an existing off-NAS service that can run with the owner's laptop off and communicate over an authenticated private connection. If none exists, flag that owner as unavailable.
+- [ ] Limit the GitHub App installation to [selected repositories](https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps). Match approved immutable repository IDs. Examine queued jobs in queued and in-progress runs. Respect API backoff and reject unauthorized scope. Treat runner labels as routing hints only.
+- [ ] Request a one-job configuration after the scheduler reserves capacity. Confirm eligibility again. Keep the configuration out of logs, images and diagnostics. Do not send the App key or installation token to the NAS.
+- [ ] Show when an owner service goes offline. Stop granting its requests. Warn owners that jobs already queued on GitHub can [time out after 24 hours](https://docs.github.com/en/actions/reference/limits). Keep automatic paid fallback disabled.
+- [ ] Unit check. Reject unapproved repositories, replayed grants and expired leases. No new runner may start for an unavailable owner.
+- [ ] Live check. With permission, run a harmless workflow in one selected private test repository. Verify that a second unselected repository cannot obtain registration. Inspect the worker and logs for reusable credentials.
+- [ ] Performance check. Record trunk requests per polling cycle. Replay identical demand and fail if one live reservation generates a second usable registration. Verify rate-limit responses slow polling.
+
+## P4 · Prove the worker disappears
+
+- [ ] After P2, confirm the OS and version, CPU virtualization support, available memory, storage, network isolation and backup exclusions. Use only a dedicated test pool or dataset. Verify the actual host's supported VM lifecycle and permission model.
+- [ ] Build an approved Linux image without credentials. Block guest access to home devices, NAS shares, the management API and other workers. Allow the required outbound services. Never expose a NAS management port publicly.
+- [ ] Record the exact VM and newly created storage IDs for each attempt. Forward only sanitized diagnostics and test reports to a capped volume. Keep them for at most seven days. Limit report sizes, restrict readers and exclude raw worktrees, tokens and environment dumps.
+- [ ] Unit check. Simulate missing disks, stale responses, log export failure and restart during teardown. Verify the service preserves unrelated resources and quarantines unverified slots.
+- [ ] Live check. Run a failing job with a unique marker. Prove that the next worker cannot read it. Check VM inventory, disposable volumes, snapshots and backups. [TrueNAS 25.10 VM deletion](https://api.truenas.com/v25.10/api_methods_vm.delete.html) leaves disks by default. Check the installed version before using its API.
+- [ ] Performance check. Record idle managed storage and the NAS owner's normal service metric first. After repeated success, failure and cancellation, fail on any extra disposable disk, any diagnostic quota breach or any violation of the owner's service threshold.
+
+## P5 · Test two owners on one real slot
+
+- [ ] After P3 and P4, connect the scheduler, two approved owner agents and two disposable test repositories. Begin with one Linux slot. Keep the test workflow optional until recovery is proven.
+- [ ] Unit check. Cover overlapping job requests, rollback, disconnect and retry. A missing platform must be reported before a workflow targets it. No paid fallback.
+- [ ] Live check. Run with the developers' laptops asleep. Start an A job, queue another A job and one B job. Confirm B runs next. Disconnect A's registration service and verify B can continue. Reconnect and rerun a failed check on the [original commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs). Pin the image and dependencies for reproducibility.
+- [ ] Performance check. Compare the same NAS service metric at idle and under the same test workload. Record queue, boot, build and cleanup times separately. Keep the ceiling at one if service headroom is unproven. Fail on any extra active slot or breach of the agreed service threshold.
+
+## P6 · Deliver a version the NAS owner can operate
+
+- [ ] After P5, publish only with authorization. Package pinned components, checksums, sanitized examples, a preflight command, a dry run, a status view and an operations guide for installation, pause, upgrades, rollback, and removal.
+- [ ] Keep release signing and production deployment separate. Each owner approves the exact artifact digest in their trusted release service. Block changed artifacts. Never put release keys on build workers. [GitHub Pro limits environment reviewers](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments) on private repositories.
+- [ ] Unit check. Cover invalid updates, downgrade compatibility, duplicate installation and changed artifact digests.
+- [ ] Live check. Have the NAS owner install without the author present, run the smoke test, reduce capacity, recover a failed worker and restore the previous release. Run the installer twice and confirm there is only one scheduler. Confirm existing shares and unrelated workloads are untouched.
+- [ ] Performance check. Use the P5 workload as the baseline. Fail on any additional unowned storage, paid usage, capacity breach or failure of the owner's service threshold. Check [GitHub storage usage](https://docs.github.com/en/billing/concepts/product-billing/github-actions) separately from self-hosted compute.
+
+## Release evidence
+
+Keep a redacted record of the tested versions, topology, hardware budget, configuration changes, queue trace, cleanup results, NAS service impact and rollback. Record failed trials as well as successful ones. Never publish host details or private build material without permission.
+
+No release is ready until the live checks pass. Windows and macOS remain conditional on compatible, existing, approved hosts. A Linux VM cannot replace native Xcode testing.
