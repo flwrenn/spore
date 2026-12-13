@@ -1,0 +1,17 @@
+# Site configuration, credentials, runtime data
+/local/
+/state/
+/capacity.json
+*.local.json
+.env
+.env.*
+*.pem
+*.key
+*.log
+
+# Local builds
+/bin/
+/runnerctl
+/runnerctl.exe
+/coverage.out
+.DS_Store
