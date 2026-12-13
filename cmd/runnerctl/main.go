@@ -11,6 +11,7 @@ import (
 const usage = `runnerctl | offline CI capacity and scheduling
 Usage:
   runnerctl plan [-config FILE] [-current FILE] [-reserved N] [-json]
+  runnerctl simulate [-config FILE] [-json] FILE.events
 
 Run a command with -help for its options. No network or infrastructure changes.
 `
@@ -32,6 +33,8 @@ func run(args []string, out, errOut io.Writer) error {
 		return err
 	case "plan":
 		return plan(args[1:], out, errOut)
+	case "simulate":
+		return simulate(args[1:], out, errOut)
 	default:
 		return fmt.Errorf("unknown command %q\n%s", args[0], usage)
 	}

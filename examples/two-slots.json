@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "linux": {
+    "max_jobs": 2,
+    "budget": {
+      "vcpu": 4,
+      "ram_gib": 8,
+      "workspace_gib": 48
+    },
+    "per_job": {
+      "vcpu": 2,
+      "ram_gib": 4,
+      "workspace_gib": 24
+    }
+  },
+  "diagnostics": {
+    "retention_days": 7,
+    "quota_gib": 2
+  }
+}

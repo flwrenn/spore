@@ -7,8 +7,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/flwrenn/shared-runners/internal/config"
 )
 
 const sample = "../../capacity.example.json"
@@ -23,18 +24,22 @@ func tempFile(t *testing.T, data string) string {
 }
 
 func TestPlan(t *testing.T) {
-	b, err := os.ReadFile(sample)
+	c, err := config.Load(sample)
 	if err != nil {
 		t.Fatal(err)
 	}
-	large := tempFile(t, strings.Replace(string(b), `"max_jobs": 1`, `"max_jobs": 2`, 1))
-	resized := tempFile(t, strings.Replace(string(b), `"vcpu": 2`, `"vcpu": 1`, 1))
+	c.Linux.PerJob.VCPU = 1
+	b, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resized := tempFile(t, string(b))
 	for _, tc := range []struct {
 		proposed                string
 		reserved, slots, starts int
 		drain                   bool
 	}{
-		{large, 1, 2, 1, false},
+		{"../../examples/two-slots.json", 1, 2, 1, false},
 		{sample, 2, 1, 0, false},
 		{resized, 0, 1, 0, true},
 	} {
