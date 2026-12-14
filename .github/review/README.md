@@ -30,9 +30,11 @@ python3 -B .github/review/report.py flwrenn/spore 26 \
 
 Proceed only if the target permits an immediate merge and the PR has no pending merge. Stop if either condition is uncertain. When a branch requires a queue, [GitHub CLI](https://cli.github.com/manual/gh_pr_merge) can enqueue the PR or enable auto-merge even without `--auto`. A later **BLOCKED** result cannot cancel either action.
 
-Immediately before an authorized direct merge, require a fresh local **PASS** for both SHAs. Pin the reported head with `expectedHeadSha` in T3 or `--match-head-commit` in GitHub CLI. Keep auto-merge off.
+GitHub's [merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) can pin only the PR head. Someone could retarget the PR without changing either commit.
 
-GitHub's [merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) cannot pin the target SHA. Coordinate updates to the target so it stays fixed through the merge. Check the target name and tip against the verified revision before submitting. If either branch moves or the PR is retargeted, stop and verify again.
+1. Before final verification, coordinate with everyone who can retarget the PR or update the target branch, including automation. Pause both actions until GitHub confirms the merge result. If you cannot keep the PR pointed at the same branch and prevent other updates to its tip, stop.
+2. Require a fresh local **PASS** for the intended target branch and both SHAs. Recheck the PR's target name and tip immediately before submitting. If either branch moves or the PR is retargeted, stop and verify again.
+3. For an authorized direct merge, pin the verified head with `expectedHeadSha` in T3 or `--match-head-commit` in GitHub CLI. Keep auto-merge off. If the result is uncertain, check the PR's state before releasing the pause or retrying.
 
 ## How the pilot checks coverage
 
