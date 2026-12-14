@@ -307,6 +307,93 @@ func TestRejectInvalidAllocation(t *testing.T) {
 	}
 }
 
+func TestHostRejectsAnotherHistory(t *testing.T) {
+	h := new(host)
+	alice, path := create(t, h)
+	apply(t, alice, "enqueue A1 alice web")
+	first, _ := alice.Allocation("A1")
+
+	cfg, err := config.Load("../../capacity.example.json")
+	check(t, err)
+	other := path + ".other"
+	if _, err := controller.Create(other, cfg, h); !errors.Is(err, hosts.ErrOwnership) {
+		t.Errorf("second history on the same host: %v", err)
+	}
+	if _, err := os.Stat(other); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("second history published: %v", err)
+	}
+
+	bob, foreign := create(t, new(host))
+	apply(t, bob, "enqueue A1 bob api")
+	if _, err := controller.Open(foreign, h); !errors.Is(err, hosts.ErrOwnership) {
+		t.Errorf("opened Bob's history on Alice's host: %v", err)
+	}
+	if a, ok := reopen(t, path, h).Allocation("A1"); !ok || a != first {
+		t.Fatalf("lost Alice's allocation: %+v", a)
+	}
+}
+
+func TestStaleCopyCannotForkHistory(t *testing.T) {
+	h := new(host)
+	c, path := create(t, h)
+	data, err := os.ReadFile(path)
+	check(t, err)
+	copyPath := path + ".copy"
+	check(t, os.WriteFile(copyPath, data, 0600))
+	stale := reopen(t, copyPath, h)
+
+	apply(t, c, "enqueue A1 alice web")
+	if _, err := controller.Open(copyPath, h); !errors.Is(err, hosts.ErrOwnership) {
+		t.Errorf("opened a stale copy: %v", err)
+	}
+	if err := stale.Apply("enqueue A1 bob api"); !errors.Is(err, hosts.ErrOwnership) {
+		t.Errorf("forked a stale copy: %v", err)
+	}
+	check(t, os.Rename(path, path+".moved"))
+	if _, ok := reopen(t, path+".moved", h).Allocation("A1"); !ok {
+		t.Fatal("lost the original reservation after rename")
+	}
+}
+
+func TestFailedCreateLeavesHostUnbound(t *testing.T) {
+	h := new(host)
+	cfg, err := config.Load("../../capacity.example.json")
+	check(t, err)
+	path := filepath.Join(t.TempDir(), "missing", "state")
+	if _, err := controller.Create(path, cfg, h); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("create in missing directory: %v", err)
+	}
+	create(t, h)
+}
+
+func TestLegacyHistoryBindsOnce(t *testing.T) {
+	legacy, err := os.ReadFile("testdata/unbound")
+	check(t, err)
+	path := filepath.Join(t.TempDir(), "state")
+	check(t, os.WriteFile(path, legacy, 0600))
+	h := new(host)
+	want, err := h.Provision(t.Context(), "A1")
+	check(t, err)
+	if got, ok := reopen(t, path, h).Allocation("A1"); !ok || got != want {
+		t.Fatalf("legacy allocation: %+v", got)
+	}
+	upgraded, err := os.ReadFile(path)
+	check(t, err)
+	if _, err := controller.Open(path, new(host)); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("upgraded file on a fresh host: %v", err)
+	}
+	reopen(t, path, h)
+	again, err := os.ReadFile(path)
+	check(t, err)
+	if !bytes.Equal(again, upgraded) {
+		t.Fatal("reopening changed the upgraded history")
+	}
+	check(t, os.WriteFile(path, legacy, 0600))
+	if _, err := controller.Open(path, h); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("legacy file on a bound host: %v", err)
+	}
+}
+
 func TestCreateRefusesOverwriteAndOpenRequiresState(t *testing.T) {
 	h := new(host)
 	c, path := create(t, h)

@@ -76,7 +76,11 @@ The budget is the share available for CI after the NAS, other services, diagnost
 
 ### Restart during simulated provisioning and cleanup
 
-The [offline controller](internal/controller/controller.go) uses a separate state file from the CLI's `spore-v1` checkpoints. One controller writes the file. `Apply` saves the event and every slot it reserves before `Provision` requests any workers. `Provision` saves each worker and workspace ID before requesting the next pair.
+The [offline controller](internal/controller/controller.go) uses a separate state file from the CLI's `spore-v1` checkpoints. Use one writer per file and one controller history per fake host. Each successful save gives the file a new revision. The fake remembers the latest revision and rejects a different history or a stale copy, even if both use the same job ID. You can rename the current file.
+
+When you open an older file without a revision, the controller writes its first revision only if the fake has no history yet. Use the original fake for this upgrade. The old file cannot prove which host issued its allocations.
+
+`Apply` saves the event and every slot it reserves before `Provision` requests any workers. `Provision` saves each worker and workspace ID before requesting the next pair.
 
 After a controller interruption, call `Open` with the same fake host, then `Reconcile`, then `Provision`. Reconciliation checks the saved reservations against current inventory before the controller accepts events. Provisioning checks again before each worker request. It skips confirmed reservations and retries the others with their original job IDs. While any reply is missing, `Apply` refuses new events, including pause. A separate boot event moves the worker to running.
 

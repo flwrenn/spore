@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/flwrenn/spore/internal/hosts"
 	"github.com/flwrenn/spore/internal/scenario"
 )
 
@@ -18,12 +19,15 @@ func (h history) encode() ([]byte, error) {
 	return fmt.Appendf(nil, "spore-controller-v1 %x\n%s", sha256.Sum256(payload), payload), nil
 }
 
-func (h history) save(path string, publish func(string, string) error) error {
-	data, err := h.encode()
-	if err != nil {
-		return err
-	}
-	return scenario.WriteCheckpoint(path, data, publish)
+func (h *history) save(host hosts.Host, path string, publish func(string, string) error) error {
+	return host.CheckHistory(h.Revision, func(next hosts.Revision) error {
+		h.Revision = next
+		data, err := h.encode()
+		if err != nil {
+			return err
+		}
+		return scenario.WriteCheckpoint(path, data, publish)
+	})
 }
 
 func load(path string) (history, error) {

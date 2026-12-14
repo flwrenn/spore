@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 )
 
+type Revision string
 type AttemptID string
 type WorkerID string
 type WorkspaceID string
@@ -46,6 +47,10 @@ var (
 
 // A Host refuses changes when it cannot verify its inventory.
 type Host interface {
+	// CheckHistory compares the controller's revision with the host's local
+	// record, even when inventory is unavailable. Only an unbound host accepts
+	// an empty revision. If save is supplied, advance only after it succeeds.
+	CheckHistory(current Revision, save func(next Revision) error) error
 	// Provision returns the original allocation on retry without recreating
 	// missing resources. A matching owner label alone cannot establish
 	// that a request is a retry.

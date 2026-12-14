@@ -2,6 +2,7 @@ package hosts
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"maps"
 )
@@ -14,8 +15,24 @@ type Fake struct {
 	Unavailable bool
 	Stale       bool
 
-	issued map[AttemptID]Allocation
-	next   uint64
+	revision Revision
+	issued   map[AttemptID]Allocation
+	next     uint64
+}
+
+func (f *Fake) CheckHistory(current Revision, save func(Revision) error) error {
+	if current != f.revision {
+		return ErrOwnership
+	}
+	if save == nil {
+		return nil
+	}
+	next := Revision(rand.Text())
+	if err := save(next); err != nil {
+		return err
+	}
+	f.revision = next
+	return nil
 }
 
 func (f *Fake) ready(ctx context.Context) error {
