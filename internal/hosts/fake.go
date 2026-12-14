@@ -14,23 +14,23 @@ type Fake struct {
 	Present     Inventory
 	Unavailable bool
 
-	history HistoryID
-	issued  map[AttemptID]Allocation
-	next    uint64
+	revision Revision
+	issued   map[AttemptID]Allocation
+	next     uint64
 }
 
-func (f *Fake) BindHistory(id HistoryID, save func(HistoryID) error) error {
-	if id != f.history {
+func (f *Fake) CheckHistory(current Revision, save func(Revision) error) error {
+	if current != f.revision {
 		return ErrOwnership
 	}
-	if id != "" {
+	if save == nil {
 		return nil
 	}
-	id = HistoryID(rand.Text())
-	if err := save(id); err != nil {
+	next := Revision(rand.Text())
+	if err := save(next); err != nil {
 		return err
 	}
-	f.history = id
+	f.revision = next
 	return nil
 }
 

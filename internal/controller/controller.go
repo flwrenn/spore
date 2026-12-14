@@ -27,7 +27,7 @@ type Controller struct {
 }
 
 type history struct {
-	ID           hosts.HistoryID                       `json:"id,omitempty"`
+	Revision     hosts.Revision                        `json:"revision,omitempty"`
 	Initial      config.Config                         `json:"initial"`
 	Events       []string                              `json:"events"`
 	Reservations map[hosts.AttemptID]*hosts.Allocation `json:"reservations"` // nil until the host reply is saved
@@ -43,14 +43,14 @@ func Create(path string, initial config.Config, host hosts.Host) (*Controller, e
 	if _, err := os.Lstat(path); err == nil {
 		return nil, &os.PathError{Op: "create", Path: path, Err: os.ErrExist}
 	}
-	if err := h.bind(host, path, os.Link); err != nil {
+	if err := h.save(host, path, os.Link); err != nil {
 		return nil, err
 	}
 	return &Controller{path, host, h, s}, nil
 }
 
-// Open replays the saved events and checks the host's local history binding.
-// It assigns an ID to a legacy file only if the host is unbound.
+// Open checks the saved revision against the host and replays the events.
+// It upgrades a legacy file only if the host is unbound.
 func Open(path string, host hosts.Host) (*Controller, error) {
 	h, err := load(path)
 	if err != nil {
@@ -71,17 +71,15 @@ func Open(path string, host hosts.Host) (*Controller, error) {
 			return nil, fmt.Errorf("invalid reservation for %q", id)
 		}
 	}
-	if err := h.bind(host, path, os.Rename); err != nil {
+	if h.Revision == "" {
+		err = h.save(host, path, os.Rename)
+	} else {
+		err = host.CheckHistory(h.Revision, nil)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return &Controller{path, host, h, s}, nil
-}
-
-func (h *history) bind(host hosts.Host, path string, publish func(string, string) error) error {
-	return host.BindHistory(h.ID, func(id hosts.HistoryID) error {
-		h.ID = id
-		return h.save(path, publish)
-	})
 }
 
 func (c *Controller) Snapshot() scheduler.Snapshot {
@@ -118,7 +116,7 @@ func (c *Controller) Apply(event string) error {
 		id := hosts.AttemptID(job.ID)
 		next.Reservations[id] = c.saved.Reservations[id]
 	}
-	if err := next.save(c.path, os.Rename); err != nil {
+	if err := next.save(c.host, c.path, os.Rename); err != nil {
 		return err
 	}
 	c.saved, c.queue = next, s
@@ -143,7 +141,7 @@ func (c *Controller) Provision(ctx context.Context) error {
 		next := c.saved
 		next.Reservations = maps.Clone(c.saved.Reservations)
 		next.Reservations[id] = &a
-		if err := next.save(c.path, os.Rename); err != nil {
+		if err := next.save(c.host, c.path, os.Rename); err != nil {
 			return err
 		}
 		c.saved = next

@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-type HistoryID string
+type Revision string
 type AttemptID string
 type WorkerID string
 type WorkspaceID string
@@ -46,10 +46,10 @@ var (
 
 // A Host refuses changes when it cannot verify its inventory.
 type Host interface {
-	// BindHistory checks the local controller identity even while inventory is
-	// unavailable. Only an unbound host accepts an empty ID. It commits the
-	// new binding after save persists the assigned ID.
-	BindHistory(id HistoryID, save func(HistoryID) error) error
+	// CheckHistory compares the controller's revision with the host's local
+	// record, even when inventory is unavailable. Only an unbound host accepts
+	// an empty revision. If save is supplied, advance only after it succeeds.
+	CheckHistory(current Revision, save func(next Revision) error) error
 	// Provision returns the original allocation on retry without recreating
 	// missing resources. Check Inventory to see which ones still exist.
 	Provision(context.Context, AttemptID) (Allocation, error)
