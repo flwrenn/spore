@@ -1,8 +1,9 @@
 import json
+import re
 import subprocess
 from dataclasses import dataclass
 from functools import cache
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 
 @dataclass(frozen=True)
@@ -27,7 +28,17 @@ class GitHub:
 
     def revision(self):
         pr = self.get(f"pulls/{self.number}")
-        return Revision(pr["head"]["sha"], pr["base"]["ref"], pr["base"]["sha"], pr["draft"])
+        target = pr["base"]["ref"]
+        if pr["state"] == "closed":
+            base = pr["base"]["sha"]
+        else:
+            ref = self.get(f"git/ref/heads/{quote(target)}")
+            tip = ref.get("object") or {}
+            base = tip.get("sha")
+            if (ref.get("ref") != f"refs/heads/{target}" or tip.get("type") != "commit"
+                    or not re.fullmatch(r"[0-9a-f]{40}", base or "")):
+                raise ValueError("could not verify the current target commit")
+        return Revision(pr["head"]["sha"], target, base, pr["draft"])
 
     def items(self, path):
         for page in self.get(f"{path}?per_page=100", pages=True):
