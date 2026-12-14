@@ -1,4 +1,4 @@
-"""Extract a single CodeRabbit review range from a GitHub REST record."""
+"""Extract a CodeRabbit review range or a confirmed root lockfile exclusion."""
 
 import json
 import re
@@ -45,7 +45,7 @@ def _walkthrough(body: str) -> tuple[str, str] | None:
     return body.partition(end)[0].partition(start)[2], commit
 
 
-def parse_review(record: dict) -> Review | None:
+def _bot_body(record: dict) -> str | None:
     if not isinstance(record, dict):
         return None
     user = record.get("user")
@@ -59,7 +59,46 @@ def parse_review(record: dict) -> Review | None:
     body = record.get("body")
     if not isinstance(body, str) or not body.startswith("<!-- coderabbit-ai-generated:v1 -->"):
         return None
-    body = body.replace("\r\n", "\n")
+    return body.replace("\r\n", "\n")
+
+
+def _valid_time(at):
+    if not isinstance(at, str) or len(at) != 20:
+        return False
+    try:
+        datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return False
+    return True
+
+
+def lock_skip(record: dict, repo: str, reset: str) -> str | None:
+    body = _bot_body(record)
+    if not body or "commit_id" in record:
+        return None
+    at = record.get("updated_at")
+    if not _valid_time(at) or at <= reset:
+        return None
+    start = "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->"
+    end = "<!-- end of auto-generated comment: skip review by coderabbit.ai -->"
+    if body.count(start) != 1 or body.count(end) != 1:
+        return None
+    section = body.partition(end)[0].partition(start)[2]
+    if ("> Review was skipped due to path filters\n" not in section
+            or "Files ignored due to path filters: 1</strong>" not in section
+            or "\n> * `pnpm-lock.yaml` is excluded by `!" not in section):
+        return None
+    commits = re.findall(
+        r"^> - \*\*Commit\*\*: \[[0-9a-f]+\]\(<https://github\.com/"
+        + re.escape(repo) + r"/commit/([0-9a-f]{40})>\)$", section, re.MULTILINE
+    )
+    return commits[0] if len(commits) == 1 else None
+
+
+def parse_review(record: dict) -> Review | None:
+    body = _bot_body(record)
+    if not body:
+        return None
     if "commit_id" in record:
         if record.get("state") not in ("COMMENTED", "APPROVED", "CHANGES_REQUESTED"):
             return None
@@ -74,6 +113,8 @@ def parse_review(record: dict) -> Review | None:
     ranges = list(RANGE.finditer(body))
     if len(ranges) != 1 or body.count("Files selected for processing:") != 1:
         return None
+    if "Files skipped" in body:
+        return None
     start, end = ranges[0].groups()
     selected = FILES.search(body, ranges[0].end())
     if not selected or start == end or end != expected:
@@ -81,10 +122,6 @@ def parse_review(record: dict) -> Review | None:
     paths = [line[3:-1] for line in selected[2].rstrip("\n").split("\n")]
     if str(len(paths)) != selected[1] or len(paths) != len(set(paths)):
         return None
-    if not isinstance(at, str) or len(at) != 20:
-        return None
-    try:
-        datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ")
-    except ValueError:
+    if not _valid_time(at):
         return None
     return Review(start, end, frozenset(paths), at)

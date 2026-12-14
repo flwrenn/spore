@@ -70,6 +70,11 @@ class GitHub:
             raise ValueError("incomplete PR history")
         return diff["merge_base_commit"]["sha"], commits
 
+    def is_target_range(self, start, end, target, merge_base):
+        if start != target and self.compare(start, target)["merge_base_commit"]["sha"] != start:
+            return False
+        return self.compare(start, end)["merge_base_commit"]["sha"] == merge_base
+
     def files(self, start, end):
         diff = self.compare(start, end)
         if diff["merge_base_commit"]["sha"] != start:
