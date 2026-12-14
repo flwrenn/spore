@@ -4,10 +4,17 @@ from unittest.mock import Mock
 
 from github_data import GitHub, Revision
 from report import report
-from test_evidence import AT, CLEAN, END, FORMAL, START
+from test_evidence import AT, CLEAN, END, FORMAL, GENERATED, START
 
 
 REVISION = Revision(END, "main", START, False)
+FILTER_SKIP = GENERATED + f"""
+<!-- This is an auto-generated comment: skip review by coderabbit.ai -->
+> Review was skipped due to path filters
+> <summary><strong>Files ignored due to path filters: 1</strong></summary>
+> * `pnpm-lock.yaml` is excluded by `!**/pnpm-lock.yaml`
+> - **Commit**: [{END[:7]}](<https://github.com/flwrenn/rally/commit/{END}>)
+<!-- end of auto-generated comment: skip review by coderabbit.ai -->"""
 RUN = {
     "name": "CodeRabbit", "id": 10, "head_sha": END,
     "app": {"id": 347564}, "status": "completed", "conclusion": "success",
@@ -46,17 +53,55 @@ class ReportTest(unittest.TestCase):
     def test_even_a_lockfile_only_change_needs_a_path_skip(self):
         self.api.files.return_value = {"pnpm-lock.yaml"}
         self.api.reports.return_value = []
-        for reason, expected in (("No files to review", True), ("Review paused", False),
-                                 ("Too many files to review", False), ("Review skipped", False)):
+        for reason in ("No files to review", "Review paused", "Too many files to review", "Review skipped"):
             output = {"title": reason, "summary": f"Result: Skipped - {reason}\n"}
             skip = dict(RUN, conclusion="skipped", output=output)
             self.api.get.return_value = [{"check_runs": [skip]}]
-            self.assertEqual(report(self.api)[0], expected)
-        for summary in (None, "Result: Skipped - Review rate limited\n"):
-            output = {"title": "No files to review", "summary": summary}
-            skip = dict(RUN, conclusion="skipped", output=output)
-            self.api.get.return_value = [{"check_runs": [skip]}]
             self.assertFalse(report(self.api)[0])
+
+    def test_only_a_matching_bot_exclusion_can_explain_a_path_filter_check(self):
+        self.api.files.return_value = {"pnpm-lock.yaml"}
+        reason = "Path filters excluded 1 file from this review"
+        output = {"title": reason, "summary": f"Result: Skipped - {reason}\n"}
+        skip = dict(RUN, conclusion="skipped", output=output)
+        self.api.get.return_value = [{"check_runs": [skip]}]
+        comment = dict(CLEAN, body=FILTER_SKIP)
+        self.api.reports.return_value = [comment]
+        self.assertTrue(report(self.api)[0])
+        for records in ([], [dict(comment, user={"id": 1})],
+                        [dict(comment, body=FILTER_SKIP.replace(END, START))],
+                        [dict(comment, body=FILTER_SKIP.replace("pnpm-", "nested/pnpm-"))]):
+            self.api.reports.return_value = records
+            self.assertFalse(report(self.api)[0])
+        self.api.reports.return_value = [comment]
+        output["summary"] = "Result: Skipped - Review rate limited\n"
+        self.assertFalse(report(self.api)[0])
+
+    def test_files_selected_but_explicitly_skipped_do_not_count(self):
+        skipped = """
+<summary>Files skipped from review as they are similar to previous changes: 1</summary>
+<dl><dd><br>
+* a.py
+
+</dd></dl>"""
+        self.api.reports.return_value = [dict(FORMAL, body=FORMAL["body"] + skipped)]
+        self.assertFalse(report(self.api)[0])
+
+    def test_full_review_can_name_the_target_tip_after_the_branches_diverge(self):
+        merge_base = "c" * 40
+        self.api.history.return_value = (merge_base, [END])
+        self.api.compare = Mock(return_value={"merge_base_commit": {"sha": merge_base}})
+        self.assertTrue(report(self.api)[0])
+        self.api.files.assert_called_once_with(merge_base, END)
+        self.api.files.return_value.add("unreviewed.go")
+        self.assertFalse(report(self.api)[0])
+        self.api.files.return_value.remove("unreviewed.go")
+        self.api.revision.return_value = replace(REVISION, base="d" * 40)
+        self.assertFalse(report(self.api)[0])
+        self.api.compare.side_effect = lambda a, b: {
+            "merge_base_commit": {"sha": merge_base if b == END else START}
+        }
+        self.assertTrue(report(self.api)[0])
 
     def test_retarget_or_rewrite_invalidates_an_earlier_run(self):
         self.api.reset_at.return_value = AT
