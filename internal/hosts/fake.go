@@ -28,7 +28,7 @@ func (f *Fake) Provision(ctx context.Context, id AttemptID) (Allocation, error) 
 	if err := f.ready(ctx); err != nil {
 		return Allocation{}, err
 	}
-	if !id.valid() {
+	if !id.Valid() {
 		return Allocation{}, ErrInvalidAttempt
 	}
 	if a, ok := f.issued[id]; ok {

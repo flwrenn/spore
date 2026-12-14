@@ -12,7 +12,7 @@ type AttemptID string
 type WorkerID string
 type WorkspaceID string
 
-func (id AttemptID) valid() bool {
+func (id AttemptID) Valid() bool {
 	if id == "" || !utf8.ValidString(string(id)) {
 		return false
 	}

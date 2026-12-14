@@ -1,0 +1,167 @@
+// Package controller provisions offline lifecycle reservations on one host.
+package controller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/flwrenn/spore/internal/config"
+	"github.com/flwrenn/spore/internal/hosts"
+	"github.com/flwrenn/spore/internal/scenario"
+	"github.com/flwrenn/spore/internal/scheduler"
+)
+
+var ErrPending = errors.New("controller: finish provisioning before applying another event")
+
+// Controller requires a single writer per file and the same host across restarts.
+type Controller struct {
+	path  string
+	host  hosts.Host
+	saved history
+	queue *scheduler.State
+}
+
+type history struct {
+	Initial      config.Config                         `json:"initial"`
+	Events       []string                              `json:"events"`
+	Reservations map[hosts.AttemptID]*hosts.Allocation `json:"reservations"` // nil until the host reply is saved
+}
+
+// Create starts a lifecycle simulation and refuses to replace an existing file.
+func Create(path string, initial config.Config, host hosts.Host) (*Controller, error) {
+	h := history{Initial: initial}
+	s, err := h.replay()
+	if err != nil {
+		return nil, err
+	}
+	if err := h.save(path, os.Link); err != nil {
+		return nil, err
+	}
+	return &Controller{path, host, h, s}, nil
+}
+
+// Open replays the saved events without contacting the host.
+func Open(path string, host hosts.Host) (*Controller, error) {
+	h, err := load(path)
+	if err != nil {
+		return nil, err
+	}
+	s, err := h.replay()
+	if err != nil {
+		return nil, err
+	}
+	active := s.Snapshot().Active
+	if len(h.Reservations) != len(active) {
+		return nil, errors.New("reservations disagree with replay")
+	}
+	for _, job := range active {
+		id := hosts.AttemptID(job.ID)
+		a, ok := h.Reservations[id]
+		if !ok || (a == nil && job.Phase != "booting") || (a != nil && !h.validAllocation(id, *a)) {
+			return nil, fmt.Errorf("invalid reservation for %q", id)
+		}
+	}
+	return &Controller{path, host, h, s}, nil
+}
+
+func (c *Controller) Snapshot() scheduler.Snapshot {
+	return c.queue.Snapshot()
+}
+
+// Allocation reports the host's confirmed reply for a held slot.
+func (c *Controller) Allocation(id hosts.AttemptID) (hosts.Allocation, bool) {
+	a := c.saved.Reservations[id]
+	if a == nil {
+		return hosts.Allocation{}, false
+	}
+	return *a, true
+}
+
+// Apply records one simulator event and all the slots it reserves. Call Provision
+// after a successful Apply and after Open to finish any outstanding requests.
+// Cleanup events report simulated outcomes. They never delete host resources.
+func (c *Controller) Apply(event string) error {
+	for _, a := range c.saved.Reservations {
+		if a == nil {
+			return ErrPending
+		}
+	}
+	next := c.saved
+	next.Events = append(next.Events, event)
+	s, err := next.replay()
+	if err != nil {
+		return err
+	}
+	active := s.Snapshot().Active
+	next.Reservations = make(map[hosts.AttemptID]*hosts.Allocation, len(active))
+	for _, job := range active {
+		id := hosts.AttemptID(job.ID)
+		next.Reservations[id] = c.saved.Reservations[id]
+	}
+	if err := next.save(c.path, os.Rename); err != nil {
+		return err
+	}
+	c.saved, c.queue = next, s
+	return nil
+}
+
+// Provision requests unconfirmed reservations in dispatch order. Retrying uses
+// the same attempt IDs. Only a separate boot event can mark a worker running.
+func (c *Controller) Provision(ctx context.Context) error {
+	for _, job := range c.queue.Snapshot().Active {
+		id := hosts.AttemptID(job.ID)
+		if c.saved.Reservations[id] != nil {
+			continue
+		}
+		a, err := c.host.Provision(ctx, id)
+		if err != nil {
+			return fmt.Errorf("provision %q: %w", id, err)
+		}
+		if !c.saved.validAllocation(id, a) {
+			return fmt.Errorf("provision %q: invalid allocation", id)
+		}
+		next := c.saved
+		next.Reservations = maps.Clone(c.saved.Reservations)
+		next.Reservations[id] = &a
+		if err := next.save(c.path, os.Rename); err != nil {
+			return err
+		}
+		c.saved = next
+	}
+	return nil
+}
+
+func (h history) validAllocation(id hosts.AttemptID, a hosts.Allocation) bool {
+	if a.Attempt != id || a.Worker == "" || a.Workspace == "" ||
+		!utf8.ValidString(string(a.Worker)) || !utf8.ValidString(string(a.Workspace)) {
+		return false
+	}
+	for other, held := range h.Reservations {
+		if other != id && held != nil && (held.Worker == a.Worker || held.Workspace == a.Workspace) {
+			return false
+		}
+	}
+	return true
+}
+
+func (h history) replay() (*scheduler.State, error) {
+	if err := h.Initial.Validate(); err != nil {
+		return nil, err
+	}
+	slots, _ := h.Initial.Capacity()
+	s := scheduler.NewLifecycle(slots)
+	for i, event := range h.Events {
+		if args := strings.Fields(event); len(args) == 4 && args[0] == "enqueue" && !hosts.AttemptID(args[1]).Valid() {
+			return nil, fmt.Errorf("event %d: %w", i+1, hosts.ErrInvalidAttempt)
+		}
+		if _, err := scenario.Advance(s, h.Initial, event); err != nil {
+			return nil, fmt.Errorf("event %d: %w", i+1, err)
+		}
+	}
+	return s, nil
+}

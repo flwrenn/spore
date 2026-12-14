@@ -1,0 +1,315 @@
+package controller_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/flwrenn/spore/internal/config"
+	"github.com/flwrenn/spore/internal/controller"
+	"github.com/flwrenn/spore/internal/hosts"
+)
+
+type host struct {
+	hosts.Fake
+	requests []hosts.AttemptID
+	before   func(hosts.AttemptID)
+	after    func(*hosts.Allocation)
+}
+
+func (h *host) Provision(ctx context.Context, id hosts.AttemptID) (hosts.Allocation, error) {
+	h.requests = append(h.requests, id)
+	if h.before != nil {
+		h.before(id)
+	}
+	a, err := h.Fake.Provision(ctx, id)
+	if err == nil && h.after != nil {
+		h.after(&a)
+	}
+	return a, err
+}
+
+func create(t *testing.T, h hosts.Host) (*controller.Controller, string) {
+	t.Helper()
+	initial, err := config.Load("../../capacity.example.json")
+	check(t, err)
+	path := filepath.Join(t.TempDir(), "controller")
+	c, err := controller.Create(path, initial, h)
+	check(t, err)
+	return c, path
+}
+
+func reopen(t *testing.T, path string, h hosts.Host) *controller.Controller {
+	t.Helper()
+	c, err := controller.Open(path, h)
+	check(t, err)
+	return c
+}
+
+func check(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func apply(t *testing.T, c *controller.Controller, events ...string) {
+	t.Helper()
+	for _, event := range events {
+		if err := c.Apply(event); err != nil {
+			t.Fatalf("%s: %v", event, err)
+		}
+		check(t, c.Provision(t.Context()))
+	}
+}
+
+func interruptProvision(t *testing.T, c *controller.Controller, h *host, id hosts.AttemptID, stage string) {
+	t.Helper()
+	stop := errors.New("stop controller")
+	interrupt := func(attempt hosts.AttemptID) {
+		if attempt == id {
+			panic(stop)
+		}
+	}
+	if stage == "before" {
+		h.before = interrupt
+	} else {
+		h.after = func(a *hosts.Allocation) { interrupt(a.Attempt) }
+	}
+	defer func() {
+		h.before, h.after = nil, nil
+		if got := recover(); got != stop {
+			t.Fatalf("expected interruption, got %v", got)
+		}
+	}()
+	check(t, c.Provision(t.Context()))
+}
+
+func TestRestartDuringDispatch(t *testing.T) {
+	order := []hosts.AttemptID{"A", "B", "C"}
+	for i, id := range order {
+		for _, stage := range []string{"before", "after"} {
+			t.Run(stage+" "+string(id), func(t *testing.T) {
+				h := new(host)
+				c, path := create(t, h)
+				apply(t, c, "pause", "capacity 3 6 12 72", "enqueue A alice web",
+					"enqueue C alice web", "enqueue B bob api", "enqueue D bob api")
+				check(t, c.Apply("resume"))
+				if len(h.requests) != 0 {
+					t.Fatalf("host contacted while recording reservations: %v", h.requests)
+				}
+				interruptProvision(t, c, h, id, stage)
+				created := i
+				if stage == "after" {
+					created++
+				}
+				c = reopen(t, path, h)
+				before := c.Snapshot()
+				if len(before.Active) != len(order) || len(before.Waiting) != 1 || before.Waiting[0].ID != "D" {
+					t.Fatalf("incomplete dispatch after restart: %+v", before)
+				}
+				for j, job := range before.Active {
+					_, confirmed := c.Allocation(order[j])
+					if job.ID != string(order[j]) || job.Phase != "booting" || confirmed != (j < i) {
+						t.Fatalf("reservation %d: %+v confirmed=%v", j, job, confirmed)
+					}
+				}
+				inventory, err := h.Inventory(t.Context())
+				check(t, err)
+				if len(inventory.Workers) != created || len(inventory.Workspaces) != created {
+					t.Fatalf("inventory at interruption: %+v", inventory)
+				}
+				if err := c.Apply("boot " + string(id) + " ok"); !errors.Is(err, controller.ErrPending) {
+					t.Fatalf("boot before provisioning finished: %v", err)
+				}
+				wantRequests := slices.Concat(order[:i+1], order[i:])
+				for range 2 {
+					check(t, c.Provision(t.Context()))
+					c = reopen(t, path, h)
+					if !reflect.DeepEqual(c.Snapshot(), before) || !slices.Equal(h.requests, wantRequests) {
+						t.Fatalf("recovered %+v with requests %v", c.Snapshot(), h.requests)
+					}
+					if len(h.Present.Workers) != len(order) || len(h.Present.Workspaces) != len(order) {
+						t.Fatalf("unexpected inventory: %+v", h.Present)
+					}
+					for j, attempt := range order {
+						a, ok := c.Allocation(attempt)
+						if !ok || a.Attempt != attempt || h.Present.Workers[a.Worker] != attempt || h.Present.Workspaces[a.Workspace] != attempt {
+							t.Fatalf("allocation for %s: %+v in %+v", attempt, a, h.Present)
+						}
+						if j < created && (inventory.Workers[a.Worker] != attempt || inventory.Workspaces[a.Workspace] != attempt) {
+							t.Fatalf("replaced allocation for %s: %+v, original inventory %+v", attempt, a, inventory)
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestPauseAndRotationSurviveRestart(t *testing.T) {
+	h := new(host)
+	c, path := create(t, h)
+	apply(t, c, "enqueue A1 alice web", "enqueue C1 carol web", "offline carol",
+		"enqueue A2 alice web", "enqueue B1 bob api", "enqueue A3 alice app",
+		"boot A1 ok", "finish A1", "export A1 ok", "pause", "cleanup A1 ok",
+		"capacity 2 4 8 48")
+	c = reopen(t, path, h)
+	check(t, c.Provision(t.Context()))
+	s := c.Snapshot()
+	if !s.Paused || s.Slots != 2 || !slices.Equal(s.Offline, []string{"carol"}) ||
+		len(s.Waiting) != 4 || len(s.Active) != 0 || !slices.Equal(h.requests, []hosts.AttemptID{"A1"}) {
+		t.Fatalf("recovered %+v with requests %v", s, h.requests)
+	}
+	apply(t, c, "resume")
+	c = reopen(t, path, h)
+	if !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1", "A3"}) {
+		t.Fatalf("owner/repo rotation: %v", h.requests)
+	}
+	apply(t, c, "boot B1 failed", "export B1 failed", "cleanup B1 failed", "online carol")
+	c = reopen(t, path, h)
+	if _, ok := c.Allocation("B1"); !ok || c.Snapshot().Active[0].Phase != "quarantined" || len(h.requests) != 3 {
+		t.Fatalf("lost quarantined slot: %+v, %v", c.Snapshot(), h.requests)
+	}
+	apply(t, c, "cleanup B1 ok", "enqueue A1 alice web")
+	if !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1", "A3", "C1"}) {
+		t.Fatalf("requests after reconnect: %v", h.requests)
+	}
+}
+
+func TestFailedWritesStopDispatch(t *testing.T) {
+	h := new(host)
+	c, path := create(t, h)
+	apply(t, c, "pause", "capacity 2 4 8 48", "enqueue A alice web", "enqueue B bob api")
+	block := func() {
+		check(t, os.Rename(path, path+".saved"))
+		check(t, os.Mkdir(path, 0700))
+	}
+	restore := func() {
+		check(t, os.Remove(path))
+		check(t, os.Rename(path+".saved", path))
+	}
+	before := c.Snapshot()
+	block()
+	if err := c.Apply("resume"); err == nil || !reflect.DeepEqual(c.Snapshot(), before) || len(h.requests) != 0 {
+		t.Fatalf("advanced on failed reservation write: %v, %+v, %v", err, c.Snapshot(), h.requests)
+	}
+	restore()
+
+	check(t, c.Apply("resume"))
+	h.after = func(*hosts.Allocation) { block() }
+	if err := c.Provision(t.Context()); err == nil || !slices.Equal(h.requests, []hosts.AttemptID{"A"}) {
+		t.Fatalf("advanced on failed allocation write: %v, %v", err, h.requests)
+	}
+	h.after = nil
+	restore()
+	if _, ok := c.Allocation("A"); ok {
+		t.Fatal("exposed uncommitted reply")
+	}
+	if err := c.Apply("boot A ok"); !errors.Is(err, controller.ErrPending) {
+		t.Fatal("advanced past failed allocation write")
+	}
+	c = reopen(t, path, h)
+	if len(c.Snapshot().Active) != 2 {
+		t.Fatalf("lost reservation after failed write: %+v", c.Snapshot())
+	}
+	check(t, c.Provision(t.Context()))
+	if !slices.Equal(h.requests, []hosts.AttemptID{"A", "A", "B"}) || len(h.Present.Workers) != 2 || len(h.Present.Workspaces) != 2 {
+		t.Fatalf("requests %v, inventory %+v", h.requests, h.Present)
+	}
+}
+
+func TestHostUnavailableBlocksNewEvents(t *testing.T) {
+	h := new(host)
+	c, path := create(t, h)
+	h.Unavailable = true
+	check(t, c.Apply("enqueue A alice web"))
+	if err := c.Provision(t.Context()); !errors.Is(err, hosts.ErrUnavailable) {
+		t.Fatalf("unavailable host: %v", err)
+	}
+	c = reopen(t, path, h)
+	if err := c.Provision(t.Context()); !errors.Is(err, hosts.ErrUnavailable) {
+		t.Fatalf("recovery: %v", err)
+	}
+	if err := c.Apply("enqueue B bob api"); !errors.Is(err, controller.ErrPending) {
+		t.Fatal("accepted demand during failed recovery")
+	}
+	h.Unavailable = false
+	check(t, c.Provision(t.Context()))
+	apply(t, c, "boot A ok")
+	s := reopen(t, path, h).Snapshot()
+	if len(s.Active) != 1 || s.Active[0].ID != "A" || s.Active[0].Phase != "running" || len(s.Waiting) != 0 {
+		t.Fatalf("recovered %+v", s)
+	}
+}
+
+func TestRejectInvalidAllocation(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*hosts.Allocation, hosts.Allocation)
+	}{
+		{"wrong attempt", func(a *hosts.Allocation, _ hosts.Allocation) { a.Attempt = "other" }},
+		{"missing worker", func(a *hosts.Allocation, _ hosts.Allocation) { a.Worker = "" }},
+		{"missing disk", func(a *hosts.Allocation, _ hosts.Allocation) { a.Workspace = "" }},
+		{"shared worker", func(a *hosts.Allocation, held hosts.Allocation) { a.Worker = held.Worker }},
+		{"shared disk", func(a *hosts.Allocation, held hosts.Allocation) { a.Workspace = held.Workspace }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := new(host)
+			c, path := create(t, h)
+			apply(t, c, "capacity 2 4 8 48", "enqueue A alice web")
+			first, _ := c.Allocation("A")
+			check(t, c.Apply("enqueue B bob api"))
+			h.after = func(a *hosts.Allocation) { tc.change(a, first) }
+			if err := c.Provision(t.Context()); err == nil {
+				t.Fatal("accepted invalid allocation")
+			}
+			h.after = nil
+			c = reopen(t, path, h)
+			check(t, c.Provision(t.Context()))
+			if a, ok := c.Allocation("B"); !ok || a.Attempt != "B" || !slices.Equal(h.requests, []hosts.AttemptID{"A", "B", "B"}) {
+				t.Fatalf("recovered %+v with requests %v", a, h.requests)
+			}
+		})
+	}
+}
+
+func TestCreateRefusesOverwriteAndOpenRequiresState(t *testing.T) {
+	h := new(host)
+	c, path := create(t, h)
+	apply(t, c, "enqueue A alice web")
+	cfg, err := config.Load("../../capacity.example.json")
+	check(t, err)
+	if _, err := controller.Create(path, cfg, h); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("create over existing state: %v", err)
+	}
+	if _, ok := reopen(t, path, h).Allocation("A"); !ok {
+		t.Fatal("overwrote a confirmed allocation")
+	}
+	if _, err := controller.Open(path+".missing", h); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("open missing state: %v", err)
+	}
+}
+
+func TestRejectInvalidInputAndDamagedHistory(t *testing.T) {
+	h := new(host)
+	c, path := create(t, h)
+	for _, event := range []string{"enqueue bad\x00id alice web", "boot A ok", "capacity -1 4 8 48"} {
+		if err := c.Apply(event); err == nil {
+			t.Fatalf("accepted %q", event)
+		}
+	}
+	apply(t, c, "enqueue A alice web")
+	data, err := os.ReadFile(path)
+	check(t, err)
+	data = bytes.Replace(data, []byte("alice"), []byte("carol"), 1)
+	check(t, os.WriteFile(path, data, 0600))
+	if _, err := controller.Open(path, h); err == nil || !slices.Equal(h.requests, []hosts.AttemptID{"A"}) {
+		t.Fatalf("damaged file: %v, requests %v", err, h.requests)
+	}
+}
