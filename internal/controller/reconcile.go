@@ -41,37 +41,51 @@ func (c *Controller) Reconcile(ctx context.Context) error {
 	return nil
 }
 
-func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (hosts.Inventory, error) {
-	inv, err := c.host.Inventory(ctx)
+type inventory struct {
+	hosts.Inventory
+	workerClaims, diskClaims map[hosts.AttemptID]int
+}
+
+func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inventory, error) {
+	present, err := c.host.Inventory(ctx)
 	if err != nil {
-		return hosts.Inventory{}, err
+		return inventory{}, err
 	}
-	workers, disks := claims(inv.Workers), claims(inv.Workspaces)
+	inv := inventory{present, claims(present.Workers), claims(present.Workspaces)}
 	for _, job := range s.Waiting {
 		id := hosts.AttemptID(job.ID)
-		if workers[id]+disks[id] != 0 {
-			return hosts.Inventory{}, fmt.Errorf("waiting job %q: %w", id, hosts.ErrOwnership)
+		if inv.workerClaims[id]+inv.diskClaims[id] != 0 {
+			return inventory{}, fmt.Errorf("waiting job %q: %w", id, hosts.ErrOwnership)
 		}
 	}
 	for _, job := range s.Completed {
 		id := hosts.AttemptID(job.ID)
-		if workers[id]+disks[id] != 0 {
-			return hosts.Inventory{}, fmt.Errorf("completed job %q: %w", id, hosts.ErrOwnership)
+		if inv.workerClaims[id]+inv.diskClaims[id] != 0 {
+			return inventory{}, fmt.Errorf("completed job %q: %w", id, hosts.ErrOwnership)
 		}
 	}
 	for id, a := range c.saved.Reservations {
 		if a == nil {
 			// A lost provision reply can account for at most one pair.
-			if workers[id] > 1 || disks[id] > 1 {
-				return hosts.Inventory{}, fmt.Errorf("pending job %q: %w", id, hosts.ErrOwnership)
+			if inv.workerClaims[id] > 1 || inv.diskClaims[id] > 1 {
+				return inventory{}, fmt.Errorf("pending job %q: %w", id, hosts.ErrOwnership)
 			}
 			continue
 		}
-		if conflict(inv.Workers, a.Worker, id, workers[id]) || conflict(inv.Workspaces, a.Workspace, id, disks[id]) {
-			return hosts.Inventory{}, fmt.Errorf("held job %q: %w", id, hosts.ErrOwnership)
+		if err := inv.check(*a); err != nil {
+			return inventory{}, err
 		}
 	}
 	return inv, nil
+}
+
+func (inv inventory) check(a hosts.Allocation) error {
+	id := a.Attempt
+	if conflict(inv.Workers, a.Worker, id, inv.workerClaims[id]) ||
+		conflict(inv.Workspaces, a.Workspace, id, inv.diskClaims[id]) {
+		return fmt.Errorf("allocation for %q: %w", id, hosts.ErrOwnership)
+	}
+	return nil
 }
 
 func claims[K comparable](resources map[K]hosts.AttemptID) map[hosts.AttemptID]int {

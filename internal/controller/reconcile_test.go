@@ -209,6 +209,32 @@ func TestProvisionRechecksAfterDispatch(t *testing.T) {
 	}
 }
 
+func TestLostReplyWithReplacementDisk(t *testing.T) {
+	h := new(host)
+	c, path := create(t, h)
+	check(t, c.Apply("enqueue A1 alice web"))
+	interruptProvision(t, c, h, "A1", "after")
+	original, err := h.Inventory(t.Context())
+	check(t, err)
+	clear(h.Present.Workspaces)
+	h.Present.Workspaces["replacement"] = "A1"
+
+	c = reopen(t, path, h)
+	if err := c.Provision(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("recovered against a different disk: %v", err)
+	}
+	c = openOnly(t, path, h)
+	if _, ok := c.Allocation("A1"); ok || h.Present.Workspaces["replacement"] != "A1" {
+		t.Fatal("confirmed conflicting allocation or changed the replacement disk")
+	}
+	delete(h.Present.Workspaces, "replacement")
+	check(t, c.Reconcile(t.Context()))
+	check(t, c.Provision(t.Context()))
+	if a, ok := c.Allocation("A1"); !ok || original.Workspaces[a.Workspace] != "A1" || len(h.Present.Workspaces) != 0 {
+		t.Fatalf("retry replaced missing disk: %+v, inventory %+v", a, h.Present)
+	}
+}
+
 func TestReconcileWriteFailureKeepsReservation(t *testing.T) {
 	h := new(host)
 	c, path, a := cleaning(t, h)

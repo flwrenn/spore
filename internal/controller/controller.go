@@ -135,7 +135,8 @@ func (c *Controller) Provision(ctx context.Context) error {
 		if c.saved.Reservations[id] != nil {
 			continue
 		}
-		if _, err := c.inventory(ctx, s); err != nil {
+		inv, err := c.inventory(ctx, s)
+		if err != nil {
 			return err
 		}
 		a, err := c.host.Provision(ctx, id)
@@ -144,6 +145,9 @@ func (c *Controller) Provision(ctx context.Context) error {
 		}
 		if !c.saved.validAllocation(id, a) {
 			return fmt.Errorf("provision %q: invalid allocation", id)
+		}
+		if err := inv.check(a); err != nil {
+			return err
 		}
 		next := c.saved
 		next.Reservations = maps.Clone(c.saved.Reservations)
