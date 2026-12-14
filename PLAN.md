@@ -2,7 +2,7 @@
 
 Build a Linux pilot that accepts selected GitHub repositories, gives each clean VM at most one job, and frees its resources after verified cleanup. Each owner controls registration. The NAS owner controls capacity. The developer’s Mac can stay off.
 
-**Status** · The [offline CLI](docs/spore.md) validates configuration, replays scheduling decisions and resumes a saved simulation after checking a supplied inventory. All jobs and cleanup events are simulated. The remaining work includes crash recovery on a real host, GitHub registration, VM provisioning and deployment.
+**Status** · The [offline CLI](docs/spore.md) validates configuration, simulates workers from boot through diagnostics and cleanup, and resumes saved queues against a supplied inventory. The remaining work includes VM provisioning, real diagnostic storage, crash recovery on a host, GitHub registration and deployment.
 
 ## Delivery order
 
@@ -67,8 +67,9 @@ The budget is the share available for CI after the NAS, other services, diagnost
 - [x] Simulate duplicate demand, cancellation, offline owners, a two-to-one budget cut and failed cleanup.
 - [x] Save a simulation at an event boundary. Recover the queue in another process and block new work if the simulated inventory disagrees with the reservations.
 - [ ] Define the host interface against a fake VM provider. Persist owner order, reservations and worker identifiers.
-- [ ] Count reservations through boot, running, log export and cleanup. Return a slot only after verified cleanup. On restart, reconcile actual resources before accepting work. Quarantine ambiguous ownership. Do not retry destructive operations against unknown disks.
-- [ ] Unit check. Simulate a scheduler restart during boot, log export and cleanup. Prove a reservation survives until reconciliation.
+- [x] Simulate slot reservations through boot, running, log export and cleanup. Return a slot only after a successful cleanup event.
+- [x] Unit check. Resume the worker scenario at every event boundary and compare the continuation to the uninterrupted trace.
+- [ ] On restart, reconcile actual resources before accepting work. Quarantine ambiguous ownership. Do not retry destructive operations against unknown disks.
 - [ ] Live check. Run the scheduler against a fake VM provider with two owners. The next eligible owner gets the next free slot. Pausing and resuming loses no queued demand.
 - [ ] Performance check. Record the trunk dispatch trace against the same backlog. With two continuously ready owners, fail if either waits through more than one eligible grant to the other. Exclude active work already running before both became ready.
 
