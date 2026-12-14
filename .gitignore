@@ -3,6 +3,7 @@
 /state/
 /capacity.json
 *.local.json
+*.spore
 .env
 .env.*
 *.pem

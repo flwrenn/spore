@@ -1,0 +1,7 @@
+enqueue A1 alice web
+cleanup A1 ok
+resume
+finish B1
+cleanup B1 ok
+finish A2
+cleanup A2 ok

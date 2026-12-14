@@ -1,0 +1,6 @@
+enqueue A1 alice web
+enqueue A2 alice web
+enqueue B1 bob tooling
+finish A1
+cleanup A1 failed
+pause
