@@ -19,7 +19,7 @@ jobs:
     name: CodeRabbit coverage (pilot)
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,4 +35,4 @@ jobs:
         run: |
           set -o pipefail
           python3 -B .github/review/report.py "$GITHUB_REPOSITORY" "$PR" \
-            --head "$HEAD_SHA" --target="$TARGET" --wait 480 | tee -a "$GITHUB_STEP_SUMMARY"
+            --head "$HEAD_SHA" --target="$TARGET" --wait 1800 | tee -a "$GITHUB_STEP_SUMMARY"

@@ -4,7 +4,7 @@ Keep drafts quiet. Once a PR is ready, [CodeRabbit](../../.coderabbit.yaml) revi
 
 ## Before merging
 
-Check **CodeRabbit coverage (pilot)** for the current PR head and target. During the pilot this job reports its verdict without changing branch protection. Authors and agents apply the same rule to every layer. A green checks summary alone can include a [skipped review](https://docs.coderabbit.ai/pr-reviews/status-check).
+Authors and agents must [verify coverage locally](#verify-locally) for the current head and target of every layer. **CodeRabbit coverage (pilot)** is advisory. The PR can change the workflow and verifier that produce its result. A green checks summary can also include a [skipped review](https://docs.coderabbit.ai/pr-reviews/status-check).
 
 - **PASS** means the bot completed a review covering the changes, possibly over several pushes. A verified report with no findings counts. Address or answer findings and resolve the conversations separately.
 - **BLOCKED** means evidence is missing, stale or incomplete. Check the job output. If CodeRabbit is still working, wait for it. If rate-limited, wait for capacity. A size limit needs a smaller PR.
@@ -12,15 +12,19 @@ Check **CodeRabbit coverage (pilot)** for the current PR head and target. During
 
 Only Rally's root `pnpm-lock.yaml` is excluded. Both the check and bot comment must confirm a path-filter skip on the same PR and commit. The comment must name the root lockfile. Only that file may have changed since the last confirmed review, or across the whole PR if there was no review. Spore has no exclusions.
 
+Spore includes `go.sum` so dependency checksums can be reviewed. If CodeRabbit omits a required file, check its [default filters](https://docs.coderabbit.ai/pr-reviews/which-files#review-files-that-are-skipped-by-default). Override the exact pattern and request a full review. Coverage stays blocked until the file is reviewed.
+
 ## Verify locally
 
-From the repository root, use Python 3.11 or newer and GitHub CLI signed in to GitHub.com. The command only reads GitHub data. Substitute the current repository and PR number.
+Use a separate, clean checkout of trusted `main`. Until the verifier lands on `main`, use an independently reviewed copy pinned to the exact commit you inspected. Never run untrusted PR code with your GitHub credentials.
+
+From that trusted checkout, use Python 3.11 or newer and GitHub CLI signed in to GitHub.com. Substitute the PR number, full head SHA and target branch you intend to merge. The verifier only reads GitHub data. Require a fresh local **PASS** immediately before merging. Repeat if either branch moves, even when the target name stays the same.
 
 ```sh
 python3 -B -m unittest discover -s .github/review
-python3 -B .github/review/report.py flwrenn/spore 25
+python3 -B .github/review/report.py flwrenn/spore 26 --head FULL_HEAD_SHA --target=main
 ```
 
-The check matches the CodeRabbit app's completed run with its review or walkthrough for this PR. It compares each selected file list against GitHub's diff for that exact commit range, starting at the merge base. A range that lists skipped files cannot establish coverage. A missing earlier report, an unfamiliar bot format or a comparison at GitHub's file limit leaves coverage unconfirmed. The job allows eight minutes for CodeRabbit to finish. A later review needs a rerun.
+The check matches the CodeRabbit app's completed run with its review or walkthrough for this PR. It compares each selected file list against GitHub's diff for that exact commit range, starting at the merge base. A range that lists skipped files cannot establish coverage. A missing earlier report, an unfamiliar bot format or a comparison at GitHub's file limit leaves coverage unconfirmed.
 
-The pilot runs on the PR workflow with read-only permissions. Existing branches may lack it until they incorporate the setup commit. Use the local command from a trusted checkout in the meantime. Before requiring the check on `main`, verify the workflow and policy cannot be weakened by the PR being checked.
+The read-only job waits up to 30 minutes. If a review finishes later, rerun the job. Before requiring the check on `main`, ensure that a PR cannot weaken the workflow or policy that checks it.
