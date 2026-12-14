@@ -18,6 +18,8 @@ The sample allows **one job**. Look for `cleanup A1 failed` in the output. A1 st
 
 If Make is installed, `make check` checks formatting, runs vet and tests the project. `make demo` builds the CLI and runs the pilot. See the [command guide](docs/spore.md) for the configuration fields, JSON output and scenario format.
 
+To try a restart, [save the queue after a failed cleanup and resume it in a second process](docs/spore.md#resume-after-a-simulated-restart). Spore checks that the simulated host still accounts for every occupied slot before processing the next event.
+
 ## Change the host budget
 
 Copy [capacity.example.json](capacity.example.json) to `local/capacity.json` in a new `local` directory. Edit the copy when capacity changes. Git ignores that directory. Set the CPU, RAM and disk space available to CI after other NAS services have their share. Choose a ceiling with `max_jobs`. The lowest limit wins.
@@ -44,7 +46,7 @@ The browser demo combines completion and successful cleanup into one click. The 
 
 | Responsibility | Suggested owner | First contribution |
 | --- | --- | --- |
-| Runner service | Project maintainer | Persist reservations and check them against a simulated host after a restart. |
+| Runner service | Project maintainer | Model startup and log export, then test an interruption during each phase. |
 | Hosting | NAS owner | Confirm how much CPU, RAM, and disk space CI can use. Test recovery on disposable storage. |
 | Repository access | Each repository owner | Select a private test repository and verify their own registration service can run with their laptop asleep. |
 

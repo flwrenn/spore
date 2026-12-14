@@ -1,6 +1,6 @@
 # Use Spore offline
 
-Run the following examples from the root of the repository. The CLI only reads the files you pass it. It makes no GitHub requests and has no NAS credentials.
+Run the following examples from the root of the repository. Spore reads local files and writes a checkpoint only when you request one. It makes no GitHub requests and has no NAS credentials.
 
 ## Plan a capacity change
 
@@ -54,4 +54,19 @@ Each line contains one command and space-separated arguments. Blank lines and li
 
 The scheduler chooses the least recently served eligible owner, then that owner's least recently served repository. Ties follow arrival order. Within a repository the oldest job starts first. No start preempts an active job.
 
-The simulation uses one in-memory scheduler per invocation. Replaying the same inputs rebuilds its state. A snapshot alone cannot restore scheduling history. Live worker identity, durable reservations, restart reconciliation and hardware probes are future work.
+## Resume after a simulated restart
+
+The first command pauses the scheduler after cleanup of A1 fails. The second starts a new process and compares the saved reservations with a simulated host inventory before accepting another event.
+
+```sh
+./bin/spore simulate -save pilot.spore examples/restart-before.events
+./bin/spore simulate -resume pilot.spore -inventory examples/restart-inventory.json examples/restart-after.events
+```
+
+In the first line after restart, A1 still holds a quarantined slot. Repeating its enqueue has no effect. Successful cleanup releases the slot, but the queue stays paused until `resume`. B1 then starts before A2.
+
+The inventory is a JSON array containing one job attempt ID for each occupied worker, including workers in cleanup or quarantine. Order is irrelevant. Use `[]` for an empty host. To try a mismatch, save `[]` to a separate file and pass it to the second command. Spore refuses to continue when a reservation is missing, duplicated or unexpected. It leaves the original checkpoint alone.
+
+Each checkpoint includes the initial capacity and accepted events. Spore replays them silently to recover past job IDs, rotation order, capacity changes, offline owners and active reservations. Only events from the new input appear in the output. Use `-save` with a **new filename** to record the extended history. Omit `-config` on resume. The checkpoint already contains the original settings.
+
+Spore writes the checkpoint after a successful scenario. Use a local filesystem that supports hard links. The checksum detects accidental damage. Keep the files private and use trusted inputs. Saving the full history costs space and replay time as the scenario grows. A real host will need durable reservations before boot, verified VM identities and recovery from an interruption between events.

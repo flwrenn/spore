@@ -2,7 +2,7 @@
 
 Build a Linux pilot that accepts selected GitHub repositories, gives each clean VM at most one job, and frees its resources after verified cleanup. Each owner controls registration. The NAS owner controls capacity. The developer’s Mac can stay off.
 
-**Status** · The [offline CLI](docs/spore.md) validates configuration and replays scheduling decisions for P1 and P2. All jobs and cleanup events are simulated. The remaining work includes restart recovery, GitHub registration, VM provisioning and deployment. Nothing has been installed on a host or registered with GitHub.
+**Status** · The [offline CLI](docs/spore.md) validates configuration, replays scheduling decisions and resumes a saved simulation after checking a supplied inventory. All jobs and cleanup events are simulated. The remaining work includes crash recovery on a real host, GitHub registration, VM provisioning and deployment.
 
 ## Delivery order
 
@@ -65,6 +65,7 @@ The budget is the share available for CI after the NAS, other services, diagnost
 
 - [x] Rotate by owner, then repository. Allow spare capacity to go to an owner with work. Replay examples for both a late arrival and a disconnected owner.
 - [x] Simulate duplicate demand, cancellation, offline owners, a two-to-one budget cut and failed cleanup.
+- [x] Save a simulation at an event boundary. Recover the queue in another process and block new work if the simulated inventory disagrees with the reservations.
 - [ ] Define the host interface against a fake VM provider. Persist owner order, reservations and worker identifiers.
 - [ ] Count reservations through boot, running, log export and cleanup. Return a slot only after verified cleanup. On restart, reconcile actual resources before accepting work. Quarantine ambiguous ownership. Do not retry destructive operations against unknown disks.
 - [ ] Unit check. Simulate a scheduler restart during boot, log export and cleanup. Prove a reservation survives until reconciliation.
