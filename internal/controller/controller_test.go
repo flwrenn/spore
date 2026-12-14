@@ -306,6 +306,28 @@ func TestHostRejectsAnotherHistory(t *testing.T) {
 	}
 }
 
+func TestStaleCopyCannotForkHistory(t *testing.T) {
+	h := new(host)
+	c, path := create(t, h)
+	data, err := os.ReadFile(path)
+	check(t, err)
+	copyPath := path + ".copy"
+	check(t, os.WriteFile(copyPath, data, 0600))
+	stale := reopen(t, copyPath, h)
+
+	apply(t, c, "enqueue A1 alice web")
+	if _, err := controller.Open(copyPath, h); !errors.Is(err, hosts.ErrOwnership) {
+		t.Errorf("opened a stale copy: %v", err)
+	}
+	if err := stale.Apply("enqueue A1 bob api"); !errors.Is(err, hosts.ErrOwnership) {
+		t.Errorf("forked a stale copy: %v", err)
+	}
+	check(t, os.Rename(path, path+".moved"))
+	if _, ok := reopen(t, path+".moved", h).Allocation("A1"); !ok {
+		t.Fatal("lost the original reservation after rename")
+	}
+}
+
 func TestFailedCreateLeavesHostUnbound(t *testing.T) {
 	h := new(host)
 	cfg, err := config.Load("../../capacity.example.json")
