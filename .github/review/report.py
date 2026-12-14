@@ -75,13 +75,14 @@ def assess(api, revision, run, reset):
     return False, "Review coverage is incomplete. Request a full CodeRabbit review on this revision."
 
 
-def report(api, expected_head=None, expected_target=None, wait=0):
+def report(api, expected_head=None, expected_target=None, wait=0, *, expected_target_sha=None):
     revision = api.revision()
     if revision.draft:
         return False, "Draft PR. Check again when ready."
-    if ((expected_head and revision.head != expected_head)
-            or (expected_target and revision.target != expected_target)):
-        return False, "Stale workflow. Run the check for the current PR head and target."
+    if ((expected_head is not None and revision.head != expected_head)
+            or (expected_target is not None and revision.target != expected_target)
+            or (expected_target_sha is not None and revision.base != expected_target_sha)):
+        return False, "Revision mismatch. Check the current PR head and target."
     reset = api.reset_at()
     deadline = time.monotonic() + wait
     while True:
@@ -93,10 +94,12 @@ def report(api, expected_head=None, expected_target=None, wait=0):
             return False, "Missing, stale or pending CodeRabbit review on this PR head."
         time.sleep(min(20, remaining))
 
-    result = assess(api, revision, run, reset)
+    ok, reason = assess(api, revision, run, reset)
     if api.revision() != revision or api.reset_at() != reset:
         return False, "PR changed during verification. Check the latest revision."
-    return result
+    if ok:
+        reason += f" Head {revision.head}, target commit {revision.base}."
+    return ok, reason
 
 
 def main():
@@ -105,11 +108,12 @@ def main():
     parser.add_argument("number", type=int)
     parser.add_argument("--head")
     parser.add_argument("--target")
+    parser.add_argument("--target-sha", help="expected full commit ID of the target branch")
     parser.add_argument("--wait", type=int, default=0, help="seconds to allow for a review in CI")
     args = parser.parse_args()
     api = GitHub(args.repo, args.number)
     try:
-        ok, reason = report(api, args.head, args.target, args.wait)
+        ok, reason = report(api, args.head, args.target, args.wait, expected_target_sha=args.target_sha)
     except (OSError, subprocess.SubprocessError, KeyError, ValueError):
         ok, reason = False, "Could not verify complete GitHub evidence. Check API access and comparison limits."
     print(f"{args.repo}#{args.number} {'PASS' if ok else 'BLOCKED'}: {reason}")

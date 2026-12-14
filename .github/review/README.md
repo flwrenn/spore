@@ -18,12 +18,17 @@ Spore includes `go.sum` so dependency checksums can be reviewed. If CodeRabbit o
 
 Use a separate, clean checkout of trusted `main`. Until the verifier lands on `main`, use an independently reviewed copy pinned to the exact commit you inspected. Never run untrusted PR code with your GitHub credentials.
 
-From that trusted checkout, use Python 3.11 or newer and GitHub CLI signed in to GitHub.com. Substitute the PR number, full head SHA and target branch you intend to merge. The verifier only reads GitHub data. Require a fresh local **PASS** immediately before merging. Repeat if either branch moves, even when the target name stays the same.
+From that trusted checkout, use Python 3.11 or newer and GitHub CLI signed in to GitHub.com. Substitute the PR number, full head SHA, target branch and its current full SHA. Read the target tip from the [branch reference](https://docs.github.com/en/rest/git/refs#get-a-reference). The PR's recorded base can lag behind it. The verifier only reads GitHub data.
 
 ```sh
 python3 -B -m unittest discover -s .github/review
-python3 -B .github/review/report.py flwrenn/spore 26 --head FULL_HEAD_SHA --target=main
+python3 -B .github/review/report.py flwrenn/spore 26 \
+  --head FULL_HEAD_SHA --target=main --target-sha FULL_TARGET_SHA
 ```
+
+Immediately before an authorized merge, require a fresh local **PASS** for those two SHAs. Pin the reported head in the merge request with `expectedHeadSha` in T3 or [`--match-head-commit`](https://cli.github.com/manual/gh_pr_merge) in GitHub CLI. Keep auto-merge off.
+
+GitHub's [merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) cannot pin the target SHA. Coordinate updates to the target so it stays fixed through the merge. Check the target name and tip against the verified revision before submitting. If either branch moves or the PR is retargeted, stop and verify again.
 
 The check matches the CodeRabbit app's completed run with its review or walkthrough for this PR. It compares each selected file list against GitHub's diff for that exact commit range, starting at the merge base. A range that lists skipped files cannot establish coverage. A missing earlier report, an unfamiliar bot format or a comparison at GitHub's file limit leaves coverage unconfirmed.
 
