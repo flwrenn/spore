@@ -1,8 +1,8 @@
-# Ship a configurable runner service for shared hardware
+# Spore delivery plan
 
 Build a Linux pilot that accepts selected GitHub repositories, gives each clean VM at most one job, and frees its resources after verified cleanup. Each owner controls registration. The NAS owner controls capacity. The developer’s Mac can stay off.
 
-**Status** · The [offline CLI](docs/runnerctl.md) validates configuration and replays scheduling decisions for P1 and P2. All jobs and cleanup events are simulated. The remaining work includes restart recovery, GitHub registration, VM provisioning and deployment. Nothing has been installed on a host or registered with GitHub.
+**Status** · The [offline CLI](docs/spore.md) validates configuration and replays scheduling decisions for P1 and P2. All jobs and cleanup events are simulated. The remaining work includes restart recovery, GitHub registration, VM provisioning and deployment. Nothing has been installed on a host or registered with GitHub.
 
 ## Delivery order
 
@@ -10,7 +10,7 @@ P1 through P6 are milestones. P2 and P3 can proceed independently once P1 is rea
 
 | ID | Depends on | Files owned | Result |
 | --- | --- | --- | --- |
-| P1 | Initial design | `capacity.example.json`, `cmd/runnerctl/`, `internal/config/` | Offline configuration check |
+| P1 | Initial design | `capacity.example.json`, `cmd/spore/`, `internal/config/` | Offline configuration check |
 | P2 | P1 | `internal/scheduler/`, `examples/`, `internal/contracts/` | Fair scheduling and durable reservations |
 | P3 | P1 | `cmd/owner-agent/`, `internal/github/`, `examples/workflows/` | One owner's registration service |
 | P4 | P2 | `internal/hosts/`, `images/linux/`, `internal/diagnostics/` | Disposable VM and verified cleanup |
@@ -58,7 +58,7 @@ The budget is the share available for CI after the NAS, other services, diagnost
 - [x] Use the same versioned capacity model for the read-only preview and the simulator.
 - [x] Reject unknown fields, unsupported versions, fractional capacities, negative budgets, missing units and zero worker costs. Show current and proposed limits, the limiting resource, active commitments and whether the change requires draining.
 - [x] Unit check. The supplied example yields one slot. Raising the ceiling to two permits two. Reducing RAM to 4 GiB permits one. No workspace permits zero.
-- [x] CLI check. Run `runnerctl plan` against the saved configuration, then a malformed copy. The first explains the limit. The second exits unsuccessfully and changes no state.
+- [x] CLI check. Run `spore plan` against the saved configuration, then a malformed copy. The first explains the limit. The second exits unsuccessfully and changes no state.
 - [x] Check the first compiled version against the one-second target. All ten local previews on macOS ARM64 returned the expected one-slot plan within the target. Repeat with the same input when the preview changes.
 
 ## P2 · Share slots fairly

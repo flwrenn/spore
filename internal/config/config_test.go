@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/flwrenn/shared-runners/internal/config"
+	"github.com/flwrenn/spore/internal/config"
 )
 
 const example = "../../capacity.example.json"

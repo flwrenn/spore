@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/flwrenn/shared-runners/internal/config"
+	"github.com/flwrenn/spore/internal/config"
 )
 
 const sample = "../../capacity.example.json"

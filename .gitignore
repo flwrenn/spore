@@ -11,7 +11,7 @@
 
 # Local builds
 /bin/
-/runnerctl
-/runnerctl.exe
+/spore
+/spore.exe
 /coverage.out
 .DS_Store

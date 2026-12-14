@@ -1,13 +1,13 @@
-# Use runnerctl offline
+# Use Spore offline
 
 Run the following examples from the root of the repository. The CLI only reads the files you pass it. It makes no GitHub requests and has no NAS credentials.
 
 ## Plan a capacity change
 
 ```sh
-go build -trimpath -o bin/runnerctl ./cmd/runnerctl
-./bin/runnerctl plan
-./bin/runnerctl plan -config examples/two-slots.json -current capacity.example.json -reserved 1 -json
+go build -trimpath -o bin/spore ./cmd/spore
+./bin/spore plan
+./bin/spore plan -config examples/two-slots.json -current capacity.example.json -reserved 1 -json
 ```
 
 The example budget is for CI alone. Keep memory for the NAS and disk space for diagnostics outside this budget. Use your own capacity file under `local/`, which Git ignores. The command defaults to `capacity.example.json` in the current directory. It never loads site settings automatically.
@@ -29,8 +29,8 @@ Use whole numbers. Every field is required exactly once. Unknown keys and extra 
 ## Replay a queue
 
 ```sh
-./bin/runnerctl simulate examples/pilot.events
-./bin/runnerctl simulate -json examples/offline.events
+./bin/spore simulate examples/pilot.events
+./bin/spore simulate -json examples/offline.events
 ```
 
 The first scenario assumes the supplied one-slot plan. An owner queues A2 while A1 runs. B1 arrives later. A failed cleanup holds the slot. Once cleanup succeeds, B1 goes first. Adding capacity starts A2. A later reduction leaves two reservations against a one-slot limit until the running jobs finish.

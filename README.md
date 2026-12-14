@@ -1,6 +1,6 @@
-# Shared GitHub Actions runners
+# Spore
 
-Plan how many Linux CI jobs a shared host can support and replay how different projects take turns. The **offline prototype** runs locally, with synthetic data. It makes no GitHub requests, starts no VMs and uses no Actions minutes.
+Spore plans capacity for self-hosted GitHub Actions runners. Set a Linux host budget, then replay a queue to see how projects take turns. The **offline prototype** runs locally, with synthetic data. It makes no GitHub requests, starts no VMs and uses no Actions minutes.
 
 The eventual service will use spare hardware for private repositories selected by each owner. GitHub permissions stay with the owner. Enrolling a project means trusting the host administrator to inspect its code and build output. The [delivery plan](PLAN.md) separates the working prototype from the steps still needed for a live pilot.
 
@@ -10,20 +10,20 @@ Use Go 1.24 or newer. The CLI uses only the Go standard library. Run these comma
 
 ```sh
 go test ./...
-go run ./cmd/runnerctl plan
-go run ./cmd/runnerctl simulate examples/pilot.events
+go run ./cmd/spore plan
+go run ./cmd/spore simulate examples/pilot.events
 ```
 
 The sample allows **one job**. Look for `cleanup A1 failed` in the output. A1 still holds the slot. After `cleanup A1 ok`, Bob's B1 starts ahead of Alice's A2. Later, `held=2/1` shows two existing jobs finishing after the budget shrinks to one.
 
-If Make is installed, `make check` checks formatting, runs vet and tests the project. `make demo` builds the CLI and runs the pilot. See the [command guide](docs/runnerctl.md) for the configuration fields, JSON output and scenario format.
+If Make is installed, `make check` checks formatting, runs vet and tests the project. `make demo` builds the CLI and runs the pilot. See the [command guide](docs/spore.md) for the configuration fields, JSON output and scenario format.
 
 ## Change the host budget
 
 Copy [capacity.example.json](capacity.example.json) to `local/capacity.json` in a new `local` directory. Edit the copy when capacity changes. Git ignores that directory. Set the CPU, RAM and disk space available to CI after other NAS services have their share. Choose a ceiling with `max_jobs`. The lowest limit wins.
 
 ```sh
-go run ./cmd/runnerctl plan -config local/capacity.json -current capacity.example.json -reserved 1
+go run ./cmd/spore plan -config local/capacity.json -current capacity.example.json -reserved 1
 ```
 
 The preview shows how many additional jobs fit. A zero budget pauses starts. A change to the resources required per job calls for a full drain before testing the new worker size. These checks use the values in the files. A live pilot will also need to verify actual host resources.
@@ -48,7 +48,7 @@ The browser demo combines completion and successful cleanup into one click. The 
 | Hosting | NAS owner | Confirm how much CPU, RAM, and disk space CI can use. Test recovery on disposable storage. |
 | Repository access | Each repository owner | Select a private test repository and verify their own registration service can run with their laptop asleep. |
 
-Use pull requests for examples, code and recovery procedures. A good first contribution is a synthetic queue scenario. Add it under `examples/`, check its start order in `cmd/runnerctl/simulate_test.go` and run `go test ./...`. Keep machine addresses, enrollment records, private logs, credentials and runtime state outside the checkout. Review licensing and get contributors’ agreement before making anything public.
+Use pull requests for examples, code and recovery procedures. A good first contribution is a synthetic queue scenario. Add it under `examples/`, check its start order in `cmd/spore/simulate_test.go` and run `go test ./...`. Keep machine addresses, enrollment records, private logs, credentials and runtime state outside the checkout. Review licensing and get contributors’ agreement before making anything public.
 
 ## What a successful pilot demonstrates
 

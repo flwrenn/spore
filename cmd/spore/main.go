@@ -8,17 +8,17 @@ import (
 	"os"
 )
 
-const usage = `runnerctl | offline CI capacity and scheduling
+const usage = `spore | offline CI capacity and scheduling
 Usage:
-  runnerctl plan [-config FILE] [-current FILE] [-reserved N] [-json]
-  runnerctl simulate [-config FILE] [-json] FILE.events
+  spore plan [-config FILE] [-current FILE] [-reserved N] [-json]
+  spore simulate [-config FILE] [-json] FILE.events
 
 Run a command with -help for its options. No network or infrastructure changes.
 `
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil && !errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(os.Stderr, "runnerctl:", err)
+		fmt.Fprintln(os.Stderr, "spore:", err)
 		os.Exit(1)
 	}
 }

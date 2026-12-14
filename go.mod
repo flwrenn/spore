@@ -1,3 +1,3 @@
-module github.com/flwrenn/shared-runners
+module github.com/flwrenn/spore
 
 go 1.24

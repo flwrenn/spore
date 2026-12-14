@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/flwrenn/shared-runners/internal/config"
-	"github.com/flwrenn/shared-runners/internal/scheduler"
+	"github.com/flwrenn/spore/internal/config"
+	"github.com/flwrenn/spore/internal/scheduler"
 )
 
 type frame struct {
@@ -25,7 +25,7 @@ func simulate(args []string, out, errOut io.Writer) error {
 	f := flag.NewFlagSet("simulate", flag.ContinueOnError)
 	f.SetOutput(errOut)
 	f.Usage = func() {
-		fmt.Fprintln(errOut, "Usage: runnerctl simulate [options] FILE.events")
+		fmt.Fprintln(errOut, "Usage: spore simulate [options] FILE.events")
 		f.PrintDefaults()
 	}
 	file := f.String("config", "capacity.example.json", "initial JSON capacity file")
@@ -34,7 +34,7 @@ func simulate(args []string, out, errOut io.Writer) error {
 		return err
 	}
 	if f.NArg() != 1 {
-		return fmt.Errorf("provide one scenario file, e.g. runnerctl simulate examples/pilot.events")
+		return fmt.Errorf("provide one scenario file, e.g. spore simulate examples/pilot.events")
 	}
 	cfg, err := config.Load(*file)
 	if err != nil {

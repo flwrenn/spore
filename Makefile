@@ -3,7 +3,7 @@ GO ?= go
 .PHONY: build check demo
 
 build:
-	$(GO) build -trimpath -o bin/runnerctl ./cmd/runnerctl
+	$(GO) build -trimpath -o bin/spore ./cmd/spore
 
 check:
 	$(GO) vet ./...
@@ -11,5 +11,5 @@ check:
 	@test -z "$$(gofmt -l cmd internal)" || { gofmt -l cmd internal; exit 1; }
 
 demo: build
-	./bin/runnerctl plan
-	./bin/runnerctl simulate examples/pilot.events
+	./bin/spore plan
+	./bin/spore simulate examples/pilot.events
