@@ -26,9 +26,15 @@ python3 -B .github/review/report.py flwrenn/spore 26 \
   --head FULL_HEAD_SHA --target=main --target-sha FULL_TARGET_SHA
 ```
 
-Immediately before an authorized merge, require a fresh local **PASS** for those two SHAs. Pin the reported head in the merge request with `expectedHeadSha` in T3 or [`--match-head-commit`](https://cli.github.com/manual/gh_pr_merge) in GitHub CLI. Keep auto-merge off.
+## Direct merges only
+
+Proceed only if the target permits an immediate merge and the PR has no pending merge. Stop if either condition is uncertain. When a branch requires a queue, [GitHub CLI](https://cli.github.com/manual/gh_pr_merge) can enqueue the PR or enable auto-merge even without `--auto`. A later **BLOCKED** result cannot cancel either action.
+
+Immediately before an authorized direct merge, require a fresh local **PASS** for both SHAs. Pin the reported head with `expectedHeadSha` in T3 or `--match-head-commit` in GitHub CLI. Keep auto-merge off.
 
 GitHub's [merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) cannot pin the target SHA. Coordinate updates to the target so it stays fixed through the merge. Check the target name and tip against the verified revision before submitting. If either branch moves or the PR is retargeted, stop and verify again.
+
+## How the pilot checks coverage
 
 The check matches the CodeRabbit app's completed run with its review or walkthrough for this PR. It compares each selected file list against GitHub's diff for that exact commit range, starting at the merge base. A range that lists skipped files cannot establish coverage. A missing earlier report, an unfamiliar bot format or a comparison at GitHub's file limit leaves coverage unconfirmed.
 
