@@ -111,8 +111,16 @@ class ReportTest(unittest.TestCase):
         self.assertFalse(report(self.api, expected_head=START)[0])
 
     def test_reject_change_during_evaluation(self):
-        self.api.revision.side_effect = [REVISION, replace(REVISION, target="topic")]
-        self.assertFalse(report(self.api)[0])
+        for change in (dict(target="topic"), dict(base="c" * 40), dict(head="d" * 40)):
+            self.api.revision.side_effect = [REVISION, replace(REVISION, **change)]
+            self.assertFalse(report(self.api)[0])
+
+    def test_pass_identifies_both_commits_and_refuses_a_stale_target_tip(self):
+        ok, reason = report(self.api, expected_target_sha=START)
+        self.assertTrue(ok)
+        self.assertIn(START, reason)
+        self.assertIn(END, reason)
+        self.assertFalse(report(self.api, expected_target_sha="c" * 40)[0])
 
     def test_revision_tracks_a_moving_target_while_the_pr_is_open(self):
         api = GitHub("flwrenn/spore", 26)
