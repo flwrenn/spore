@@ -209,6 +209,28 @@ func TestProvisionRechecksAfterDispatch(t *testing.T) {
 	}
 }
 
+func TestLaterPendingClaimBlocksDispatch(t *testing.T) {
+	h := new(host)
+	c, path := create(t, h)
+	apply(t, c, "pause", "capacity 2 4 8 48", "enqueue A alice web", "enqueue B bob api")
+	check(t, c.Apply("resume"))
+	h.Present.Workspaces = map[hosts.WorkspaceID]hosts.AttemptID{"foreign": "B"}
+
+	c = openOnly(t, path, h)
+	if err := c.Reconcile(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("reconciled a disk for an unrequested attempt: %v", err)
+	}
+	if err := c.Provision(t.Context()); !errors.Is(err, controller.ErrUnreconciled) || len(h.requests) != 0 {
+		t.Fatalf("provision returned %v, requests %v", err, h.requests)
+	}
+	delete(h.Present.Workspaces, "foreign")
+	check(t, c.Reconcile(t.Context()))
+	check(t, c.Provision(t.Context()))
+	if !slices.Equal(h.requests, []hosts.AttemptID{"A", "B"}) {
+		t.Fatalf("requests after recovery: %v", h.requests)
+	}
+}
+
 func TestLostReplyWithReplacementDisk(t *testing.T) {
 	h := new(host)
 	c, path := create(t, h)
