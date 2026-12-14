@@ -64,12 +64,17 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 			return inventory{}, fmt.Errorf("completed job %q: %w", id, hosts.ErrOwnership)
 		}
 	}
-	for id, a := range c.saved.Reservations {
+	// Provision saves each reply before the next request. Only the first
+	// unconfirmed attempt can already have a worker or disk.
+	maxPendingClaims := 1
+	for _, job := range s.Active {
+		id := hosts.AttemptID(job.ID)
+		a := c.saved.Reservations[id]
 		if a == nil {
-			// A lost provision reply can account for at most one pair.
-			if inv.workerClaims[id] > 1 || inv.diskClaims[id] > 1 {
+			if inv.workerClaims[id] > maxPendingClaims || inv.diskClaims[id] > maxPendingClaims {
 				return inventory{}, fmt.Errorf("pending job %q: %w", id, hosts.ErrOwnership)
 			}
+			maxPendingClaims = 0
 			continue
 		}
 		if err := inv.check(*a); err != nil {
