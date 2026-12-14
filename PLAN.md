@@ -1,17 +1,17 @@
-# Ship a configurable runner service for shared hardware
+# Spore delivery plan
 
 Build a Linux pilot that accepts selected GitHub repositories, gives each clean VM at most one job, and frees its resources after verified cleanup. Each owner controls registration. The NAS owner controls capacity. The developer’s Mac can stay off.
 
-**Status** · Design only. P1 through P6 are proposed pull request IDs. All paths below describe future work. Nothing has been installed or registered.
+**Status** · The [offline CLI](docs/spore.md) validates configuration and replays scheduling decisions for P1 and P2. All jobs and cleanup events are simulated. The remaining work includes restart recovery, GitHub registration, VM provisioning and deployment. Nothing has been installed on a host or registered with GitHub.
 
 ## Delivery order
 
-Land P1 first. P2 and P3 can branch independently from trunk after P1. P4 depends on P2. P5 joins P3 and P4. P6 packages the result. Changes to operator interactions need the operator’s review before merge. Obtain a fresh security review of authentication, access control and destructive cleanup before use.
+P1 through P6 are milestones. P2 and P3 can proceed independently once P1 is ready. P4 depends on P2. P5 joins P3 and P4. P6 packages the result. Ask the operator to review changes to their workflow. Obtain a fresh security review of authentication, access control and destructive cleanup before use.
 
 | ID | Depends on | Files owned | Result |
 | --- | --- | --- | --- |
-| P1 | Current trunk | `config/`, `cmd/runnerctl/`, `internal/config/`, `internal/contracts/` | Offline configuration check |
-| P2 | P1 | `internal/scheduler/`, `fixtures/queue/` | Fair scheduling and durable reservations |
+| P1 | Initial design | `capacity.example.json`, `cmd/spore/`, `internal/config/` | Offline configuration check |
+| P2 | P1 | `internal/scheduler/`, `examples/`, `internal/contracts/` | Fair scheduling and durable reservations |
 | P3 | P1 | `cmd/owner-agent/`, `internal/github/`, `examples/workflows/` | One owner's registration service |
 | P4 | P2 | `internal/hosts/`, `images/linux/`, `internal/diagnostics/` | Disposable VM and verified cleanup |
 | P5 | P3, P4 | `cmd/scheduler/`, `integration/`, `docs/pilot.md` | Two owners sharing one Linux slot |
@@ -31,7 +31,7 @@ Keep two programs. A small owner agent runs outside the NAS on an existing, appr
 
 ### Configuration contract
 
-Use [capacity.example.json](capacity.example.json) as a proposed versioned format. These are sample values for the simulation. The NAS owner sets the production values after measuring available resources. Keep host addresses, template identifiers, pool identifiers and the private network configuration in a separate site file. Each owner stores their repository selection with their agent. Keep credentials in protected storage outside all three files.
+Use [capacity.example.json](capacity.example.json) as the version 1 format. These are sample values for the simulation. The NAS owner sets the production values after measuring available resources. Keep host addresses, template identifiers, pool identifiers and the private network configuration in a separate site file. Each owner stores their repository selection with their agent. Keep credentials in protected storage outside all three files.
 
 For a single uniform worker profile, compute the planned number of simultaneous jobs as follows.
 
@@ -55,17 +55,19 @@ The budget is the share available for CI after the NAS, other services, diagnost
 
 ## P1 · Make capacity changes reviewable
 
-- [ ] Start on trunk. Implement the validator, read-only preview and host contracts at the P1 paths above. Use one versioned data model for the CLI and scheduler.
-- [ ] Reject unknown fields, unsupported versions, fractional capacities, negative budgets, missing units and zero worker costs. Show current and proposed limits, the limiting resource, active commitments and whether the change requires draining.
-- [ ] Unit check. The supplied example yields one slot. Raising the ceiling to two permits two. Reducing RAM to 4 GiB permits one. No workspace permits zero.
-- [ ] Live check. Run the proposed `runnerctl plan` offline against the saved configuration, then a malformed copy. The first explains the limit. The second exits unsuccessfully and changes no state.
-- [ ] Performance check. Record the trunk preview time on the same laptop before changes, or mark the first version as the baseline. Use the same input for ten trials. Fail a local preview taking over one second. This proposed threshold keeps an interactive command responsive.
+- [x] Use the same versioned capacity model for the read-only preview and the simulator.
+- [x] Reject unknown fields, unsupported versions, fractional capacities, negative budgets, missing units and zero worker costs. Show current and proposed limits, the limiting resource, active commitments and whether the change requires draining.
+- [x] Unit check. The supplied example yields one slot. Raising the ceiling to two permits two. Reducing RAM to 4 GiB permits one. No workspace permits zero.
+- [x] CLI check. Run `spore plan` against the saved configuration, then a malformed copy. The first explains the limit. The second exits unsuccessfully and changes no state.
+- [x] Check the first compiled version against the one-second target. All ten local previews on macOS ARM64 returned the expected one-slot plan within the target. Repeat with the same input when the preview changes.
 
 ## P2 · Share slots fairly
 
-- [ ] After P1, implement the P2 queue fixtures and a single scheduling loop. Persist owner order, reservations and worker identifiers. Rotate by owner, then repository. Allow spare capacity to go to an owner with work.
+- [x] Rotate by owner, then repository. Allow spare capacity to go to an owner with work. Replay examples for both a late arrival and a disconnected owner.
+- [x] Simulate duplicate demand, cancellation, offline owners, a two-to-one budget cut and failed cleanup.
+- [ ] Define the host interface against a fake VM provider. Persist owner order, reservations and worker identifiers.
 - [ ] Count reservations through boot, running, log export and cleanup. Return a slot only after verified cleanup. On restart, reconcile actual resources before accepting work. Quarantine ambiguous ownership. Do not retry destructive operations against unknown disks.
-- [ ] Unit check. Simulate duplicate demand, cancellation, offline owners, a two-to-one budget cut, an interrupted cleanup and a scheduler restart.
+- [ ] Unit check. Simulate a scheduler restart during boot, log export and cleanup. Prove a reservation survives until reconciliation.
 - [ ] Live check. Run the scheduler against a fake VM provider with two owners. The next eligible owner gets the next free slot. Pausing and resuming loses no queued demand.
 - [ ] Performance check. Record the trunk dispatch trace against the same backlog. With two continuously ready owners, fail if either waits through more than one eligible grant to the other. Exclude active work already running before both became ready.
 

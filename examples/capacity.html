@@ -1,7 +1,7 @@
 <!-- Can a host lose capacity without interrupting jobs or overbooking the next slot? -->
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shared runners · Capacity lab</title>
+<title>Spore · Capacity lab</title>
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:light dark;--txt:var(--foreground,light-dark(#142824,#eef3f1));--line:var(--border,light-dark(#cddbd6,#344b44));--sub:var(--muted-foreground,light-dark(#4a625a,#becfc8));--paper:var(--card,light-dark(#f8faf8,#18211f));--tint:var(--secondary,light-dark(#eaf2ef,#23332e));--hi:var(--chart-2,light-dark(#14775f,#60ddbb));--other:var(--chart-1,light-dark(#385aaa,#99b9fc));--r:var(--radius,12px)}
@@ -59,7 +59,7 @@ a{color:inherit;text-underline-offset:3px;font-size:13px}pre{font:12px/1.4 var(-
 <script>
 const example = {"schema_version":1,"linux":{"max_jobs":1,"budget":{"vcpu":4,"ram_gib":8,"workspace_gib":48},"per_job":{"vcpu":2,"ram_gib":4,"workspace_gib":24}},"diagnostics":{"retention_days":7,"quota_gib":2}}
 const labels={
-title:["Linux runner capacity","Capacité des runners Linux"],
+title:["Spore · Linux runner capacity","Spore · Capacité des runners Linux"],
 intro:["Offline example. Enter only the resources reserved for CI, after NAS services and logs.","Exemple hors ligne. Indique les ressources réservées à la CI, hors services du NAS et journaux."],
 cpu:["vCPUs","vCPU"],ram:["RAM · GiB","RAM · Gio"],disk:["Workspace · GiB","Disque · Gio"],max:["Job limit","Limite de tâches"],
 shape:["Example per job · 2 vCPUs, 4 GiB RAM, 24 GiB disk. Start with one job.","Par tâche dans cet exemple · 2 vCPU, 4 Gio de RAM, 24 Gio de disque. Une tâche au départ."],
@@ -67,7 +67,7 @@ one:["job at a time","tâche à la fois"],jobs:["jobs at a time","tâches à la 
 queue:["Two owners · A and B","Deux propriétaires · A et B"],active:["Running","En cours"],waiting:["Next up","À venir"],
 finish:["Finish one job","Terminer une tâche"],less:["Try a RAM cut","Réduire la RAM"],pause:["Pause intake","Suspendre"],resume:["Resume intake","Reprendre"],reset:["Reset","Réinitialiser"],
 detail:["View draft configuration","Voir la configuration proposée"],
-description:["Example file for discussion only. The fixed comparison never changes the proposed resource policy. Log space is separate.","Exemple à discuter. La comparaison avec la limite fixe ne modifie pas la règle proposée. Les journaux ont un espace réservé distinct."],
+description:["Check this file offline with spore plan. The fixed comparison never changes the saved limits. Reserve separate space for logs.","Vérifie ce fichier hors ligne avec spore plan. La comparaison avec la limite fixe ne modifie pas les limites enregistrées. Réserve un espace distinct pour les journaux."],
 invalid:["Enter whole numbers within the field limits. Scheduling is paused.","Saisis des nombres entiers valides. Les départs sont suspendus."],
 unsafe:["The fixed limit exceeds the budget. Safe capacity","La limite fixe dépasse le budget. Capacité sûre"],
 limited:["Limited by","Limite imposée par"],zero:["No new jobs. Existing jobs can finish.","Aucun nouveau départ. Les tâches en cours peuvent se terminer."],

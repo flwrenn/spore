@@ -1,0 +1,19 @@
+# A second owner arrives while the first already has waiting work.
+enqueue A1 alice web
+enqueue A2 alice web
+enqueue B1 bob tooling
+finish A1
+cleanup A1 failed
+cleanup A1 ok
+# Two jobs now fit. Give one slot back without stopping either job.
+capacity 2 4 8 48
+capacity 2 4 4 48
+enqueue B2 bob tooling
+finish B1
+cleanup B1 ok
+pause
+finish A2
+cleanup A2 ok
+resume
+finish B2
+cleanup B2 ok
