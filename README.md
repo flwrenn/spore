@@ -52,6 +52,12 @@ Open [examples/capacity.html](examples/capacity.html) in a browser. It works off
 
 The browser demo combines completion and successful cleanup into one click. The CLI models them separately, including failures. Both simulate a planned budget reduction. A machine that physically loses RAM or storage mid-job can still fail.
 
+## Continuous integration
+
+The [CI workflow](.github/workflows/ci.yml) checks pull requests and pushes to `main`. Once the workflow is on the default branch, you can also start it manually or by making the repository public. Jobs skip private repositories to preserve the owner's included Actions minutes.
+
+GitHub hosts all three jobs. Linux checks formatting, runs vet, tests with and without the race detector, and runs both demos. Windows and macOS each run the tests and build the CLI. Keep public contributions on these hosted runners, away from the NAS and private build credentials.
+
 ## What to build together
 
 | Responsibility | Suggested owner | First contribution |
