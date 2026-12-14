@@ -58,15 +58,19 @@ The [CI workflow](.github/workflows/ci.yml) checks pull requests and pushes to `
 
 GitHub hosts all three jobs. Linux checks formatting, runs vet, tests with and without the race detector, and runs both demos. Windows and macOS each run the tests and build the CLI. Keep public contributions on these hosted runners, away from the NAS and private build credentials.
 
-## What to build together
+## Contribute
+
+You can help without a NAS or a GitHub runner. Try the [browser demo](examples/capacity.html), improve a walkthrough, or add a scheduler test. The [contributing guide](CONTRIBUTING.md) walks through a first change.
+
+Use synthetic examples in public issues and pull requests. Follow the [security policy](SECURITY.md) for suspected vulnerabilities and the [code of conduct](CODE_OF_CONDUCT.md) in project discussions.
+
+### Pilot responsibilities
 
 | Responsibility | Suggested owner | First contribution |
 | --- | --- | --- |
 | Runner service | Project maintainer | Connect the scheduler to a fake VM provider and reconcile worker identities on restart. |
 | Hosting | NAS owner | Confirm how much CPU, RAM, and disk space CI can use. Test recovery on disposable storage. |
 | Repository access | Each repository owner | Select a private test repository and verify their own registration service can run with their laptop asleep. |
-
-Use pull requests for examples, code and recovery procedures. A good first contribution is a synthetic queue scenario. Add it under `examples/`, check its start order in `cmd/spore/simulate_test.go` and run `go test ./...`. Keep machine addresses, enrollment records, private logs, credentials and runtime state outside the checkout. Review licensing and get contributors’ agreement before making anything public.
 
 ## What a successful pilot demonstrates
 
