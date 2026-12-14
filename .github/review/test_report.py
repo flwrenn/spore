@@ -114,6 +114,18 @@ class ReportTest(unittest.TestCase):
         self.api.revision.side_effect = [REVISION, replace(REVISION, target="topic")]
         self.assertFalse(report(self.api)[0])
 
+    def test_revision_tracks_a_moving_target_while_the_pr_is_open(self):
+        api = GitHub("flwrenn/spore", 26)
+        pr = {"state": "open", "draft": False, "head": {"sha": END},
+              "base": {"ref": "stack/layer#2", "sha": START}}
+        ref = {"ref": "refs/heads/stack/layer#2", "object": {"type": "commit"}}
+        api.get = {"pulls/26": pr, "git/ref/heads/stack/layer%232": ref}.__getitem__
+        for tip in ("c" * 40, "d" * 40):
+            ref["object"]["sha"] = tip
+            self.assertEqual(api.revision().base, tip)
+        pr["state"] = "closed"
+        self.assertEqual(api.revision().base, START)
+
     def test_truncated_compare_is_not_evidence(self):
         api = GitHub("flwrenn/rally", 1)
         api.get = Mock(return_value={"files": [{}] * 300})
