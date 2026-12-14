@@ -14,8 +14,9 @@ import (
 )
 
 type checkpoint struct {
-	Initial config.Config `json:"initial"`
-	Events  []string      `json:"events"`
+	Initial   config.Config `json:"initial"`
+	Events    []string      `json:"events"`
+	Lifecycle bool          `json:"lifecycle,omitempty"`
 }
 
 func (c checkpoint) encode() ([]byte, error) {
