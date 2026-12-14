@@ -66,6 +66,19 @@ func TestWorkerRestartAtEveryEventBoundary(t *testing.T) {
 	}
 }
 
+func TestTextReportsOnlyNewCompletionsAfterRestart(t *testing.T) {
+	saved := filepath.Join(t.TempDir(), "completed.spore")
+	simulateJSON(t, "-config", sample, "-lifecycle", "-save", saved, workerExample)
+	next := tempFile(t, "enqueue C1 carol web\nboot C1 ok\nfinish C1\nexport C1 ok\ncleanup C1 ok\npause\n")
+	var out bytes.Buffer
+	if err := run([]string{"simulate", "-resume", saved, "-inventory", tempFile(t, "[]"), next}, &out, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(out.String(), "completed=") != 1 || !strings.Contains(out.String(), "completed=C1 outcome=succeeded diagnostics=ok") {
+		t.Fatalf("unexpected completion history:\n%s", out.String())
+	}
+}
+
 func TestLifecycleRejectsOutOfOrderEvents(t *testing.T) {
 	for _, invalid := range []string{"finish A1", "boot A1 maybe", "export A1 ok", "cleanup A1 ok"} {
 		input := tempFile(t, "enqueue A1 alice web\n"+invalid+"\nboot A1 ok\n")

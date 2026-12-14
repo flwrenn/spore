@@ -298,13 +298,18 @@ func (s *State) next() *entry {
 }
 
 func (s *State) Snapshot() Snapshot {
+	return s.SnapshotSince(0)
+}
+
+// SnapshotSince skips the first reported results while retaining the full queue.
+func (s *State) SnapshotSince(reported int) Snapshot {
 	snap := Snapshot{
 		Slots:     s.slots,
 		Paused:    s.paused,
 		Offline:   make([]string, 0, len(s.offline)),
 		Waiting:   make([]Job, 0, len(s.waiting)),
 		Active:    make([]Active, 0, len(s.active)),
-		Completed: slices.Clone(s.completed),
+		Completed: slices.Clone(s.completed[reported:]),
 	}
 	for owner := range s.offline {
 		snap.Offline = append(snap.Offline, owner)

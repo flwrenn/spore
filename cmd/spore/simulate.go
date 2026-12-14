@@ -96,12 +96,14 @@ func simulate(args []string, out, errOut io.Writer) error {
 		if *save != "" {
 			history.Events = append(history.Events, event)
 		}
-		step := frame{Line: line, Event: event, Started: started, State: s.Snapshot()}
+		step := frame{Line: line, Event: event, Started: started}
 		if *asJSON {
+			step.State = s.Snapshot()
 			err = enc.Encode(step)
 		} else {
-			err = step.print(out, completed)
-			completed = len(step.State.Completed)
+			step.State = s.SnapshotSince(completed)
+			err = step.print(out)
+			completed += len(step.State.Completed)
 		}
 		if err != nil {
 			return err
@@ -213,7 +215,7 @@ func apply(s *scheduler.State, initial config.Config, tokens []string) error {
 	return fmt.Errorf("invalid event %q (check its arguments)", strings.Join(tokens, " "))
 }
 
-func (f frame) print(out io.Writer, completed int) error {
+func (f frame) print(out io.Writer) error {
 	var active []string
 	for _, j := range f.State.Active {
 		active = append(active, j.ID+"("+j.Phase+")")
@@ -223,7 +225,7 @@ func (f frame) print(out io.Writer, completed int) error {
 		started = append(started, j.ID)
 	}
 	result := ""
-	for _, job := range f.State.Completed[completed:] {
+	for _, job := range f.State.Completed {
 		result += fmt.Sprintf("  completed=%s outcome=%s diagnostics=%s", job.ID, job.Outcome, job.Diagnostics)
 	}
 	_, err := fmt.Fprintf(out, "%3d  %-27s held=%d/%d  waiting=%d  started=%v  active=%v%s\n", f.Line, f.Event, len(active), f.State.Slots, len(f.State.Waiting), started, active, result)
