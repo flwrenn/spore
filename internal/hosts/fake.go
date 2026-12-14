@@ -1,0 +1,95 @@
+package hosts
+
+import (
+	"context"
+	"fmt"
+	"maps"
+)
+
+// Fake is a single-writer host. Its zero value is an empty host.
+// Keep it across controller restarts and edit Present between calls
+// to simulate resources disappearing or changing owners.
+type Fake struct {
+	Present     Inventory
+	Unavailable bool
+
+	issued map[AttemptID]Allocation
+	next   uint64
+}
+
+func (f *Fake) ready(ctx context.Context) error {
+	if f.Unavailable {
+		return ErrUnavailable
+	}
+	return ctx.Err()
+}
+
+func (f *Fake) Provision(ctx context.Context, id AttemptID) (Allocation, error) {
+	if err := f.ready(ctx); err != nil {
+		return Allocation{}, err
+	}
+	if !id.valid() {
+		return Allocation{}, ErrInvalidAttempt
+	}
+	if a, ok := f.issued[id]; ok {
+		return a, nil
+	}
+	if f.issued == nil {
+		f.issued = make(map[AttemptID]Allocation)
+	}
+	if f.Present.Workers == nil {
+		f.Present.Workers = make(map[WorkerID]AttemptID)
+	}
+	if f.Present.Workspaces == nil {
+		f.Present.Workspaces = make(map[WorkspaceID]AttemptID)
+	}
+	a := f.nextAllocation(id)
+	f.issued[id] = a
+	f.Present.Workers[a.Worker] = id
+	f.Present.Workspaces[a.Workspace] = id
+	return a, nil
+}
+
+func (f *Fake) nextAllocation(id AttemptID) Allocation {
+	for {
+		f.next++
+		a := Allocation{
+			Attempt:   id,
+			Worker:    WorkerID(fmt.Sprintf("worker-%d", f.next)),
+			Workspace: WorkspaceID(fmt.Sprintf("workspace-%d", f.next)),
+		}
+		_, workerExists := f.Present.Workers[a.Worker]
+		_, workspaceExists := f.Present.Workspaces[a.Workspace]
+		if !workerExists && !workspaceExists {
+			return a
+		}
+	}
+}
+
+func (f *Fake) Inventory(ctx context.Context) (Inventory, error) {
+	if err := f.ready(ctx); err != nil {
+		return Inventory{}, err
+	}
+	return Inventory{
+		Workers:    maps.Clone(f.Present.Workers),
+		Workspaces: maps.Clone(f.Present.Workspaces),
+	}, nil
+}
+
+func (f *Fake) Cleanup(ctx context.Context, a Allocation) error {
+	if err := f.ready(ctx); err != nil {
+		return err
+	}
+	if issued, ok := f.issued[a.Attempt]; !ok || issued != a {
+		return ErrOwnership
+	}
+	if owner, ok := f.Present.Workers[a.Worker]; ok && owner != a.Attempt {
+		return ErrOwnership
+	}
+	if owner, ok := f.Present.Workspaces[a.Workspace]; ok && owner != a.Attempt {
+		return ErrOwnership
+	}
+	delete(f.Present.Workers, a.Worker)
+	delete(f.Present.Workspaces, a.Workspace)
+	return nil
+}
