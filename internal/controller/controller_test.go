@@ -306,6 +306,45 @@ func TestHostRejectsAnotherHistory(t *testing.T) {
 	}
 }
 
+func TestFailedCreateLeavesHostUnbound(t *testing.T) {
+	h := new(host)
+	cfg, err := config.Load("../../capacity.example.json")
+	check(t, err)
+	path := filepath.Join(t.TempDir(), "missing", "state")
+	if _, err := controller.Create(path, cfg, h); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("create in missing directory: %v", err)
+	}
+	create(t, h)
+}
+
+func TestLegacyHistoryBindsOnce(t *testing.T) {
+	legacy, err := os.ReadFile("testdata/unbound")
+	check(t, err)
+	path := filepath.Join(t.TempDir(), "state")
+	check(t, os.WriteFile(path, legacy, 0600))
+	h := new(host)
+	want, err := h.Provision(t.Context(), "A1")
+	check(t, err)
+	if got, ok := reopen(t, path, h).Allocation("A1"); !ok || got != want {
+		t.Fatalf("legacy allocation: %+v", got)
+	}
+	upgraded, err := os.ReadFile(path)
+	check(t, err)
+	if _, err := controller.Open(path, new(host)); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("upgraded file on a fresh host: %v", err)
+	}
+	reopen(t, path, h)
+	again, err := os.ReadFile(path)
+	check(t, err)
+	if !bytes.Equal(again, upgraded) {
+		t.Fatal("reopening changed the upgraded history")
+	}
+	check(t, os.WriteFile(path, legacy, 0600))
+	if _, err := controller.Open(path, h); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("legacy file on a bound host: %v", err)
+	}
+}
+
 func TestCreateRefusesOverwriteAndOpenRequiresState(t *testing.T) {
 	h := new(host)
 	c, path := create(t, h)

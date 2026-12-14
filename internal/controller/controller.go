@@ -27,6 +27,7 @@ type Controller struct {
 }
 
 type history struct {
+	ID           hosts.HistoryID                       `json:"id,omitempty"`
 	Initial      config.Config                         `json:"initial"`
 	Events       []string                              `json:"events"`
 	Reservations map[hosts.AttemptID]*hosts.Allocation `json:"reservations"` // nil until the host reply is saved
@@ -39,13 +40,17 @@ func Create(path string, initial config.Config, host hosts.Host) (*Controller, e
 	if err != nil {
 		return nil, err
 	}
-	if err := h.save(path, os.Link); err != nil {
+	if _, err := os.Lstat(path); err == nil {
+		return nil, &os.PathError{Op: "create", Path: path, Err: os.ErrExist}
+	}
+	if err := h.bind(host, path, os.Link); err != nil {
 		return nil, err
 	}
 	return &Controller{path, host, h, s}, nil
 }
 
-// Open replays the saved events without contacting the host.
+// Open replays the saved events and checks the host's local history binding.
+// It assigns an ID to a legacy file only if the host is unbound.
 func Open(path string, host hosts.Host) (*Controller, error) {
 	h, err := load(path)
 	if err != nil {
@@ -66,7 +71,17 @@ func Open(path string, host hosts.Host) (*Controller, error) {
 			return nil, fmt.Errorf("invalid reservation for %q", id)
 		}
 	}
+	if err := h.bind(host, path, os.Rename); err != nil {
+		return nil, err
+	}
 	return &Controller{path, host, h, s}, nil
+}
+
+func (h *history) bind(host hosts.Host, path string, publish func(string, string) error) error {
+	return host.BindHistory(h.ID, func(id hosts.HistoryID) error {
+		h.ID = id
+		return h.save(path, publish)
+	})
 }
 
 func (c *Controller) Snapshot() scheduler.Snapshot {

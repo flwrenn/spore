@@ -2,6 +2,7 @@ package hosts
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"maps"
 )
@@ -13,8 +14,24 @@ type Fake struct {
 	Present     Inventory
 	Unavailable bool
 
-	issued map[AttemptID]Allocation
-	next   uint64
+	history HistoryID
+	issued  map[AttemptID]Allocation
+	next    uint64
+}
+
+func (f *Fake) BindHistory(id HistoryID, save func(HistoryID) error) error {
+	if id != f.history {
+		return ErrOwnership
+	}
+	if id != "" {
+		return nil
+	}
+	id = HistoryID(rand.Text())
+	if err := save(id); err != nil {
+		return err
+	}
+	f.history = id
+	return nil
 }
 
 func (f *Fake) ready(ctx context.Context) error {
