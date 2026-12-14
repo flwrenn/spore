@@ -69,17 +69,22 @@ The budget is the share available for CI after the NAS, other services, diagnost
 - [x] Recover offline reservations against a fake host. Restore owner and repository rotation and retain the worker and workspace IDs for each held slot.
 - [x] Simulate slot reservations through boot, running, log export and cleanup. Return a slot only after a successful cleanup event.
 - [x] Unit check. Resume the worker scenario at every event boundary and compare the continuation to the uninterrupted trace.
+- [x] Reconcile a fake host after restart. Hold the slot while either the worker or its workspace remains. Verify that B1 starts once ahead of A2.
 - [ ] On restart, reconcile actual resources before accepting work. Quarantine ambiguous ownership. Do not retry destructive operations against unknown disks.
 - [ ] Live check. Run the scheduler against a fake VM provider with two owners. The next eligible owner gets the next free slot. Pausing and resuming loses no queued demand.
 - [ ] Performance check. Record the trunk dispatch trace against the same backlog. With two continuously ready owners, fail if either waits through more than one eligible grant to the other. Exclude active work already running before both became ready.
 
-### Restart during simulated provisioning
+### Restart during simulated provisioning and cleanup
 
 The [offline controller](internal/controller/controller.go) uses a separate state file from the CLI's `spore-v1` checkpoints. One controller writes the file. `Apply` saves the event and every slot it reserves before `Provision` requests any workers. `Provision` saves each worker and workspace ID before requesting the next pair.
 
-After a controller interruption, call `Open` with the same fake host and run `Provision` again. It skips confirmed reservations and retries the others with their original job IDs. The fake remembers which pair it issued for each ID. While any reply is missing, `Apply` refuses new events, including pause. A separate boot event moves the worker to running.
+After a controller interruption, call `Open` with the same fake host, then `Reconcile`, then `Provision`. Reconciliation checks the saved reservations against current inventory before the controller accepts events. Provisioning checks again before each worker request. It skips confirmed reservations and retries the others with their original job IDs. While any reply is missing, `Apply` refuses new events, including pause. A separate boot event moves the worker to running.
 
-Run `go test -v ./internal/controller -run TestRestartDuringDispatch` to interrupt each request before and after the fake creates the worker. This tests controller restart while the fake stays in memory. Cleanup still uses simulated outcomes. Verifying the host inventory before releasing a slot remains open.
+The CLI accepts `cleanup A1 ok` as a simulated outcome. The controller requires fresh evidence that both resources are gone. If A1's VM disappears during cleanup and its disk remains, `Reconcile` quarantines A1's slot. Other verified slots stay usable. On a one-slot host, B1 waits. After the fake host removes the disk, reconciliation releases the slot and reserves it for B1 ahead of A2.
+
+Reconciliation never deletes resources. Stale inventory or conflicting ownership blocks new starts. For example, an older file may report a completed job whose disk still exists. Verify ownership and resolve the discrepancy on the host before retrying reconciliation. An owner label alone cannot identify the original allocation.
+
+Run `go test -v ./internal/controller` to exercise both interruptions. The fake stays in memory across controller restarts. The state file has no writer lock and grows with the event history. These checks cover controller interruption. Recovery after host power loss remains open.
 
 ## P3 · Keep repository access under each owner's control
 

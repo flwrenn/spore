@@ -44,11 +44,29 @@ func create(t *testing.T, h hosts.Host) (*controller.Controller, string) {
 	return c, path
 }
 
-func reopen(t *testing.T, path string, h hosts.Host) *controller.Controller {
+func openOnly(t *testing.T, path string, h hosts.Host) *controller.Controller {
 	t.Helper()
 	c, err := controller.Open(path, h)
 	check(t, err)
 	return c
+}
+
+func reopen(t *testing.T, path string, h hosts.Host) *controller.Controller {
+	t.Helper()
+	c := openOnly(t, path, h)
+	check(t, c.Reconcile(t.Context()))
+	return c
+}
+
+func cleanUp(t *testing.T, c *controller.Controller, h hosts.Host, id hosts.AttemptID) {
+	t.Helper()
+	a, ok := c.Allocation(id)
+	if !ok {
+		t.Fatalf("no allocation for %s", id)
+	}
+	check(t, h.Cleanup(t.Context(), a))
+	check(t, c.Reconcile(t.Context()))
+	check(t, c.Provision(t.Context()))
 }
 
 func check(t *testing.T, err error) {
@@ -158,8 +176,9 @@ func TestPauseAndRotationSurviveRestart(t *testing.T) {
 	c, path := create(t, h)
 	apply(t, c, "enqueue A1 alice web", "enqueue C1 carol web", "offline carol",
 		"enqueue A2 alice web", "enqueue B1 bob api", "enqueue A3 alice app",
-		"boot A1 ok", "finish A1", "export A1 ok", "pause", "cleanup A1 ok",
-		"capacity 2 4 8 48")
+		"boot A1 ok", "finish A1", "export A1 ok", "pause")
+	cleanUp(t, c, h, "A1")
+	apply(t, c, "capacity 2 4 8 48")
 	c = reopen(t, path, h)
 	check(t, c.Provision(t.Context()))
 	s := c.Snapshot()
@@ -177,7 +196,8 @@ func TestPauseAndRotationSurviveRestart(t *testing.T) {
 	if _, ok := c.Allocation("B1"); !ok || c.Snapshot().Active[0].Phase != "quarantined" || len(h.requests) != 3 {
 		t.Fatalf("lost quarantined slot: %+v, %v", c.Snapshot(), h.requests)
 	}
-	apply(t, c, "cleanup B1 ok", "enqueue A1 alice web")
+	cleanUp(t, c, h, "B1")
+	apply(t, c, "enqueue A1 alice web")
 	if !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1", "A3", "C1"}) {
 		t.Fatalf("requests after reconnect: %v", h.requests)
 	}
@@ -233,14 +253,21 @@ func TestHostUnavailableBlocksNewEvents(t *testing.T) {
 	if err := c.Provision(t.Context()); !errors.Is(err, hosts.ErrUnavailable) {
 		t.Fatalf("unavailable host: %v", err)
 	}
-	c = reopen(t, path, h)
-	if err := c.Provision(t.Context()); !errors.Is(err, hosts.ErrUnavailable) {
+	c = openOnly(t, path, h)
+	if err := c.Reconcile(t.Context()); !errors.Is(err, hosts.ErrUnavailable) {
 		t.Fatalf("recovery: %v", err)
 	}
-	if err := c.Apply("enqueue B bob api"); !errors.Is(err, controller.ErrPending) {
+	if err := c.Provision(t.Context()); !errors.Is(err, controller.ErrUnreconciled) {
+		t.Fatalf("provisioned without inventory: %v", err)
+	}
+	if err := c.Apply("enqueue B bob api"); !errors.Is(err, controller.ErrUnreconciled) {
 		t.Fatal("accepted demand during failed recovery")
 	}
 	h.Unavailable = false
+	check(t, c.Reconcile(t.Context()))
+	if err := c.Apply("enqueue B bob api"); !errors.Is(err, controller.ErrPending) {
+		t.Fatal("accepted demand before provisioning finished")
+	}
 	check(t, c.Provision(t.Context()))
 	apply(t, c, "boot A ok")
 	s := reopen(t, path, h).Snapshot()

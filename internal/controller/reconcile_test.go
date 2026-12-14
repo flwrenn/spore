@@ -1,0 +1,245 @@
+package controller_test
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/flwrenn/spore/internal/controller"
+	"github.com/flwrenn/spore/internal/hosts"
+)
+
+func cleaning(t *testing.T, h *host) (*controller.Controller, string, hosts.Allocation) {
+	t.Helper()
+	c, path := create(t, h)
+	apply(t, c, "enqueue A1 alice web", "enqueue A2 alice web", "enqueue B1 bob api",
+		"boot A1 ok", "finish A1", "export A1 ok")
+	a, ok := c.Allocation("A1")
+	if !ok {
+		t.Fatal("lost A1 before cleanup")
+	}
+	return c, path, a
+}
+
+func TestApplyCannotReleaseAReservation(t *testing.T) {
+	h := new(host)
+	c, path, _ := cleaning(t, h)
+	before := c.Snapshot()
+	c = reopen(t, path, h)
+	if err := c.Apply("  cleanup\tA1   ok "); err == nil {
+		t.Fatal("accepted unverified cleanup")
+	}
+	if got := reopen(t, path, h).Snapshot(); !reflect.DeepEqual(got, before) {
+		t.Fatalf("changed reservations on unverified cleanup: %+v", got)
+	}
+}
+
+func TestRestartDuringCleanup(t *testing.T) {
+	for _, left := range []string{"disk", "worker", "both"} {
+		t.Run(left, func(t *testing.T) {
+			h := new(host)
+			_, path, a := cleaning(t, h)
+			if left == "disk" {
+				delete(h.Present.Workers, a.Worker)
+			}
+			if left == "worker" {
+				delete(h.Present.Workspaces, a.Workspace)
+			}
+			h.Present.Workers["other"] = "elsewhere"
+			h.Present.Workspaces["unmanaged"] = ""
+			before, err := h.Inventory(t.Context())
+			check(t, err)
+
+			c := openOnly(t, path, h)
+			if err := c.Apply("capacity 2 4 8 48"); !errors.Is(err, controller.ErrUnreconciled) {
+				t.Fatalf("capacity before reconciliation: %v", err)
+			}
+			if err := c.Provision(t.Context()); !errors.Is(err, controller.ErrUnreconciled) {
+				t.Fatalf("provision before reconciliation: %v", err)
+			}
+			phase := "quarantined"
+			if left == "both" {
+				phase = "cleaning"
+			}
+			check(t, c.Reconcile(t.Context()))
+			saved, err := os.ReadFile(path)
+			check(t, err)
+			c = openOnly(t, path, h)
+			s := c.Snapshot()
+			if held, ok := c.Allocation("A1"); !ok || held != a || len(s.Active) != 1 ||
+				s.Active[0].Phase != phase || len(s.Completed) != 0 ||
+				len(s.Waiting) != 2 || s.Waiting[1].ID != "B1" || !reflect.DeepEqual(h.Present, before) {
+				t.Fatalf("reservation %+v, queue %+v, inventory %+v", held, s, h.Present)
+			}
+			check(t, c.Reconcile(t.Context()))
+			again, err := os.ReadFile(path)
+			check(t, err)
+			if !bytes.Equal(saved, again) {
+				t.Fatal("repeated reconciliation changed the saved events")
+			}
+
+			check(t, h.Cleanup(t.Context(), a))
+			c = reopen(t, path, h)
+			c = openOnly(t, path, h)
+			want := c.Snapshot()
+			if len(want.Completed) != 1 || want.Completed[0].ID != "A1" ||
+				len(want.Active) != 1 || want.Active[0].ID != "B1" ||
+				len(want.Waiting) != 1 || want.Waiting[0].ID != "A2" || len(h.requests) != 1 {
+				t.Fatalf("after cleanup: %+v, requests %v", want, h.requests)
+			}
+			for range 2 {
+				check(t, c.Reconcile(t.Context()))
+				check(t, c.Provision(t.Context()))
+				c = openOnly(t, path, h)
+				if !reflect.DeepEqual(c.Snapshot(), want) || !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1"}) {
+					t.Fatalf("after replay: %+v, requests %v", c.Snapshot(), h.requests)
+				}
+			}
+			if owner, ok := h.Present.Workspaces["unmanaged"]; !ok || owner != "" || h.Present.Workers["other"] != "elsewhere" {
+				t.Fatalf("changed unrelated resources: %+v", h.Present)
+			}
+		})
+	}
+}
+
+func TestReconcileRejectsUncertainInventory(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		edit func(*host, hosts.Allocation)
+		want error
+	}{
+		{"stale", func(h *host, a hosts.Allocation) { h.Stale = true }, hosts.ErrStale},
+		{"unavailable", func(h *host, a hosts.Allocation) { h.Unavailable = true }, hosts.ErrUnavailable},
+		{"wrong worker owner", func(h *host, a hosts.Allocation) { h.Present.Workers[a.Worker] = "other" }, hosts.ErrOwnership},
+		{"unowned disk", func(h *host, a hosts.Allocation) { h.Present.Workspaces[a.Workspace] = "" }, hosts.ErrOwnership},
+		{"extra worker", func(h *host, a hosts.Allocation) { h.Present.Workers["extra"] = a.Attempt }, hosts.ErrOwnership},
+		{"extra disk", func(h *host, a hosts.Allocation) { h.Present.Workspaces["extra"] = a.Attempt }, hosts.ErrOwnership},
+		{"waiting job", func(h *host, a hosts.Allocation) { h.Present.Workers["extra"] = "B1" }, hosts.ErrOwnership},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := new(host)
+			c, path, a := cleaning(t, h)
+			check(t, h.Cleanup(t.Context(), a))
+			tc.edit(h, a)
+			before := c.Snapshot()
+			c = openOnly(t, path, h)
+			if err := c.Reconcile(t.Context()); !errors.Is(err, tc.want) {
+				t.Fatalf("reconcile returned %v, want %v", err, tc.want)
+			}
+			if err := c.Apply("capacity 2 4 8 48"); !errors.Is(err, controller.ErrUnreconciled) {
+				t.Fatalf("capacity after failed reconciliation: %v", err)
+			}
+			if got := openOnly(t, path, h).Snapshot(); !reflect.DeepEqual(got, before) || len(h.requests) != 1 {
+				t.Fatalf("advanced on uncertain inventory: %+v, requests %v", got, h.requests)
+			}
+		})
+	}
+}
+
+func TestReconcileChecksAllReservationsBeforeRelease(t *testing.T) {
+	h := new(host)
+	c, path := create(t, h)
+	apply(t, c, "capacity 2 4 8 48", "enqueue A alice web", "enqueue B bob api",
+		"enqueue C carol web", "boot A failed", "export A failed", "boot B failed", "export B failed")
+	a, _ := c.Allocation("A")
+	check(t, h.Cleanup(t.Context(), a))
+	b, _ := c.Allocation("B")
+	delete(h.Present.Workers, b.Worker)
+	h.Present.Workspaces["extra"] = "B"
+	before := c.Snapshot()
+	c = openOnly(t, path, h)
+	if err := c.Reconcile(t.Context()); !errors.Is(err, hosts.ErrOwnership) || !reflect.DeepEqual(c.Snapshot(), before) {
+		t.Fatalf("released A despite conflicting disks for B: %v, %+v", err, c.Snapshot())
+	}
+	delete(h.Present.Workspaces, "extra")
+	check(t, c.Reconcile(t.Context()))
+	check(t, c.Provision(t.Context()))
+	s := reopen(t, path, h).Snapshot()
+	if !slices.Equal(h.requests, []hosts.AttemptID{"A", "B", "C"}) ||
+		len(s.Active) != 2 || s.Active[0].ID != "B" || s.Active[0].Phase != "quarantined" ||
+		h.Present.Workspaces[b.Workspace] != "B" {
+		t.Fatalf("after releasing A: %+v, requests %v, inventory %+v", s, h.requests, h.Present)
+	}
+}
+
+func TestMissingResourcesCannotSkipLifecycle(t *testing.T) {
+	for _, events := range [][]string{nil, {"boot A1 ok"}, {"boot A1 ok", "finish A1"}} {
+		h := new(host)
+		c, path := create(t, h)
+		apply(t, c, "enqueue A1 alice web", "enqueue B1 bob api")
+		apply(t, c, events...)
+		before := c.Snapshot()
+		h.Present = hosts.Inventory{}
+		c = reopen(t, path, h)
+		if !reflect.DeepEqual(c.Snapshot(), before) {
+			t.Fatalf("advanced from %+v to %+v", before, c.Snapshot())
+		}
+	}
+}
+
+func TestProvisionRechecksAfterDispatch(t *testing.T) {
+	h := new(host)
+	c, path, a := cleaning(t, h)
+	check(t, h.Cleanup(t.Context(), a))
+	check(t, c.Reconcile(t.Context()))
+	c = reopen(t, path, h)
+	h.Stale = true
+	if err := c.Provision(t.Context()); !errors.Is(err, hosts.ErrStale) {
+		t.Fatalf("provision with stale inventory: %v", err)
+	}
+	h.Stale = false
+	h.Present.Workspaces["unexpected"] = "A1"
+	if err := c.Provision(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("provision with a disk for a completed job: %v", err)
+	}
+	delete(h.Present.Workspaces, "unexpected")
+	h.Present.Workspaces["first"] = "B1"
+	h.Present.Workspaces["second"] = "B1"
+	if err := c.Provision(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("provision with two disks for a pending job: %v", err)
+	}
+	delete(h.Present.Workspaces, "first")
+	delete(h.Present.Workspaces, "second")
+	check(t, c.Provision(t.Context()))
+	if !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1"}) {
+		t.Fatalf("requests %v", h.requests)
+	}
+}
+
+func TestReconcileWriteFailureKeepsReservation(t *testing.T) {
+	h := new(host)
+	c, path, a := cleaning(t, h)
+	check(t, h.Cleanup(t.Context(), a))
+	before := c.Snapshot()
+	check(t, os.Rename(path, path+".saved"))
+	check(t, os.Mkdir(path, 0700))
+	if err := c.Reconcile(t.Context()); err == nil || !reflect.DeepEqual(c.Snapshot(), before) {
+		t.Fatalf("released on failed write: %v, %+v", err, c.Snapshot())
+	}
+	if err := c.Provision(t.Context()); !errors.Is(err, controller.ErrUnreconciled) || len(h.requests) != 1 {
+		t.Fatalf("provision after failed save: %v, requests %v", err, h.requests)
+	}
+	check(t, os.Remove(path))
+	check(t, os.Rename(path+".saved", path))
+	c = reopen(t, path, h)
+	check(t, c.Provision(t.Context()))
+	if !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1"}) {
+		t.Fatalf("requests after recovery: %v", h.requests)
+	}
+}
+
+func TestQuarantineHoldsOnlyItsOwnSlot(t *testing.T) {
+	h := new(host)
+	_, path, a := cleaning(t, h)
+	delete(h.Present.Workers, a.Worker)
+	c := reopen(t, path, h)
+	apply(t, c, "capacity 2 4 8 48")
+	s := c.Snapshot()
+	if len(s.Active) != 2 || s.Active[0].ID != "A1" || s.Active[0].Phase != "quarantined" ||
+		s.Active[1].ID != "B1" || h.Present.Workspaces[a.Workspace] != "A1" {
+		t.Fatalf("after adding a slot: %+v, inventory %+v", s, h.Present)
+	}
+}

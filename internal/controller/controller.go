@@ -16,14 +16,18 @@ import (
 	"github.com/flwrenn/spore/internal/scheduler"
 )
 
-var ErrPending = errors.New("controller: finish provisioning before applying another event")
+var (
+	ErrPending      = errors.New("controller: finish provisioning before applying another event")
+	ErrUnreconciled = errors.New("controller: reconcile the host inventory first")
+)
 
 // Controller requires a single writer per file and the same host across restarts.
 type Controller struct {
-	path  string
-	host  hosts.Host
-	saved history
-	queue *scheduler.State
+	path           string
+	host           hosts.Host
+	saved          history
+	queue          *scheduler.State
+	needsReconcile bool
 }
 
 type history struct {
@@ -42,10 +46,10 @@ func Create(path string, initial config.Config, host hosts.Host) (*Controller, e
 	if err := h.save(path, os.Link); err != nil {
 		return nil, err
 	}
-	return &Controller{path, host, h, s}, nil
+	return &Controller{path: path, host: host, saved: h, queue: s}, nil
 }
 
-// Open replays the saved events without contacting the host.
+// Open replays the saved events without contacting the host. Call Reconcile next.
 func Open(path string, host hosts.Host) (*Controller, error) {
 	h, err := load(path)
 	if err != nil {
@@ -66,7 +70,7 @@ func Open(path string, host hosts.Host) (*Controller, error) {
 			return nil, fmt.Errorf("invalid reservation for %q", id)
 		}
 	}
-	return &Controller{path, host, h, s}, nil
+	return &Controller{path: path, host: host, saved: h, queue: s, needsReconcile: true}, nil
 }
 
 func (c *Controller) Snapshot() scheduler.Snapshot {
@@ -82,17 +86,26 @@ func (c *Controller) Allocation(id hosts.AttemptID) (hosts.Allocation, bool) {
 	return *a, true
 }
 
-// Apply records one simulator event and all the slots it reserves. Call Provision
-// after a successful Apply and after Open to finish any outstanding requests.
-// Cleanup events report simulated outcomes. They never delete host resources.
+// Apply saves one event and its reservations before Provision requests workers.
+// Only Reconcile can record successful cleanup.
 func (c *Controller) Apply(event string) error {
+	if c.needsReconcile {
+		return ErrUnreconciled
+	}
 	for _, a := range c.saved.Reservations {
 		if a == nil {
 			return ErrPending
 		}
 	}
+	if args := strings.Fields(event); len(args) == 3 && args[0] == "cleanup" && args[2] == "ok" {
+		return errors.New("controller: use Reconcile to confirm cleanup")
+	}
+	return c.record(event)
+}
+
+func (c *Controller) record(events ...string) error {
 	next := c.saved
-	next.Events = append(next.Events, event)
+	next.Events = append(next.Events, events...)
 	s, err := next.replay()
 	if err != nil {
 		return err
@@ -113,10 +126,17 @@ func (c *Controller) Apply(event string) error {
 // Provision requests unconfirmed reservations in dispatch order. Retrying uses
 // the same attempt IDs. Only a separate boot event can mark a worker running.
 func (c *Controller) Provision(ctx context.Context) error {
-	for _, job := range c.queue.Snapshot().Active {
+	if c.needsReconcile {
+		return ErrUnreconciled
+	}
+	s := c.Snapshot()
+	for _, job := range s.Active {
 		id := hosts.AttemptID(job.ID)
 		if c.saved.Reservations[id] != nil {
 			continue
+		}
+		if _, err := c.inventory(ctx, s); err != nil {
+			return err
 		}
 		a, err := c.host.Provision(ctx, id)
 		if err != nil {
