@@ -1,0 +1,23 @@
+name: Feature request
+description: Suggest an improvement to Spore or its documentation.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue will be public.** Use synthetic examples. Leave out credentials, host addresses, private repository names, and raw logs.
+        For vulnerabilities, follow the [security policy](https://github.com/flwrenn/spore/security/policy).
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What are you trying to do?
+      description: Describe where you get stuck with Spore today.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What should Spore do?
+      description: Give an example of what you would do and what result you would expect.
+    validations:
+      required: true

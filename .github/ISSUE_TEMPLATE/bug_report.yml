@@ -1,0 +1,34 @@
+name: Bug report
+description: Report a problem with the CLI, browser demo, or documentation.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue will be public.** Use synthetic examples. Leave out credentials, host addresses, private repository names, and raw logs.
+        For vulnerabilities, follow the [security policy](https://github.com/flwrenn/spore/security/policy).
+  - type: input
+    id: environment
+    attributes:
+      label: Version and platform
+      description: Include the Spore version or commit, operating system, and Go or browser version if relevant.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Share the smallest example that shows the problem. Include the command, demo steps, or documentation link.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Include only the relevant output with private details removed.
+    validations:
+      required: true
