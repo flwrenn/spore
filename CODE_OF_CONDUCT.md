@@ -8,6 +8,6 @@ Welcome questions and give feedback on the work. Respect people's privacy, inclu
 
 Use **Report content** on the GitHub comment, issue, or pull request. Choose **Report to repository admins** if available. To contact GitHub directly, including when a concern involves the maintainer, follow [GitHub's abuse reporting instructions](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam).
 
-For a concern you cannot report through the content menu, you can [request a private conversation](https://github.com/flwrenn/spore/issues/new) with the maintainer. Keep all details and names out of the public request.
+For a concern you cannot report through the content menu, you can [request a private conversation](https://github.com/flwrenn/spore/issues/new) with the maintainer. If GitHub shows a template chooser, select **Blank issue**. Keep all details and names out of the public request.
 
 The maintainer can remove harmful content or limit participation in line with the Covenant's enforcement guidelines.
