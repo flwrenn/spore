@@ -280,6 +280,32 @@ func TestRejectInvalidAllocation(t *testing.T) {
 	}
 }
 
+func TestHostRejectsAnotherHistory(t *testing.T) {
+	h := new(host)
+	alice, path := create(t, h)
+	apply(t, alice, "enqueue A1 alice web")
+	first, _ := alice.Allocation("A1")
+
+	cfg, err := config.Load("../../capacity.example.json")
+	check(t, err)
+	other := path + ".other"
+	if _, err := controller.Create(other, cfg, h); !errors.Is(err, hosts.ErrOwnership) {
+		t.Errorf("second history on the same host: %v", err)
+	}
+	if _, err := os.Stat(other); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("second history published: %v", err)
+	}
+
+	bob, foreign := create(t, new(host))
+	apply(t, bob, "enqueue A1 bob api")
+	if _, err := controller.Open(foreign, h); !errors.Is(err, hosts.ErrOwnership) {
+		t.Errorf("opened Bob's history on Alice's host: %v", err)
+	}
+	if a, ok := reopen(t, path, h).Allocation("A1"); !ok || a != first {
+		t.Fatalf("lost Alice's allocation: %+v", a)
+	}
+}
+
 func TestCreateRefusesOverwriteAndOpenRequiresState(t *testing.T) {
 	h := new(host)
 	c, path := create(t, h)
