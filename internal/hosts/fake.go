@@ -12,6 +12,7 @@ import (
 type Fake struct {
 	Present     Inventory
 	Unavailable bool
+	Stale       bool
 
 	issued map[AttemptID]Allocation
 	next   uint64
@@ -20,6 +21,9 @@ type Fake struct {
 func (f *Fake) ready(ctx context.Context) error {
 	if f.Unavailable {
 		return ErrUnavailable
+	}
+	if f.Stale {
+		return ErrStale
 	}
 	return ctx.Err()
 }
@@ -33,6 +37,9 @@ func (f *Fake) Provision(ctx context.Context, id AttemptID) (Allocation, error) 
 	}
 	if a, ok := f.issued[id]; ok {
 		return a, nil
+	}
+	if hasOwner(f.Present.Workers, id) || hasOwner(f.Present.Workspaces, id) {
+		return Allocation{}, ErrOwnership
 	}
 	if f.issued == nil {
 		f.issued = make(map[AttemptID]Allocation)
@@ -48,6 +55,15 @@ func (f *Fake) Provision(ctx context.Context, id AttemptID) (Allocation, error) 
 	f.Present.Workers[a.Worker] = id
 	f.Present.Workspaces[a.Workspace] = id
 	return a, nil
+}
+
+func hasOwner[K comparable](resources map[K]AttemptID, id AttemptID) bool {
+	for _, owner := range resources {
+		if owner == id {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *Fake) nextAllocation(id AttemptID) Allocation {

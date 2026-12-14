@@ -40,14 +40,18 @@ type Inventory struct {
 var (
 	ErrInvalidAttempt = errors.New("hosts: invalid attempt ID")
 	ErrUnavailable    = errors.New("hosts: inventory unavailable")
+	ErrStale          = errors.New("hosts: stale inventory")
 	ErrOwnership      = errors.New("hosts: resource ownership does not match allocation")
 )
 
 // A Host refuses changes when it cannot verify its inventory.
 type Host interface {
 	// Provision returns the original allocation on retry without recreating
-	// missing resources. Check Inventory to see which ones still exist.
+	// missing resources. A matching owner label alone cannot establish
+	// that a request is a retry.
 	Provision(context.Context, AttemptID) (Allocation, error)
+	// Inventory must return an error if it cannot report a current,
+	// complete view of workers and workspaces.
 	Inventory(context.Context) (Inventory, error)
 	// Cleanup verifies the allocation and both owners before removing either
 	// resource. Repeating cleanup for the same allocation is safe.

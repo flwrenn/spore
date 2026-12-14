@@ -67,6 +67,10 @@ func TestExistingDiskDoesNotGrantOwnership(t *testing.T) {
 	fake.Present.Workspaces = map[hosts.WorkspaceID]hosts.AttemptID{old.Workspace: old.Attempt}
 	before := inventory(t, fake)
 	rejectCleanup(t, fake, old)
+	if _, err := fake.Provision(t.Context(), old.Attempt); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("provisioned alongside a disk of unknown origin: %v", err)
+	}
+	checkInventory(t, fake, before)
 	a := provision(t, fake, "B1")
 	if err := fake.Cleanup(t.Context(), a); err != nil {
 		t.Fatal(err)
@@ -88,9 +92,10 @@ func TestProvisionAndCleanupRetries(t *testing.T) {
 			fake := new(hosts.Fake)
 			provision(t, fake, "B1")
 			fake.Present.Workspaces["unmanaged"] = ""
-			fake.Present.Workers["extra"] = "A1"
 			unrelated := inventory(t, fake)
 			a := provision(t, fake, "A1")
+			fake.Present.Workers["extra"] = "A1"
+			unrelated.Workers["extra"] = "A1"
 			partial := inventory(t, fake)
 			if !tc.worker {
 				delete(fake.Present.Workers, a.Worker)
@@ -172,7 +177,7 @@ func rejectCleanup(t *testing.T, h hosts.Host, a hosts.Allocation) {
 	checkInventory(t, h, before)
 }
 
-func TestUnavailableInventoryAndCancellationPreserveResources(t *testing.T) {
+func TestUntrustedInventoryAndCancellationPreserveResources(t *testing.T) {
 	fake := new(hosts.Fake)
 	a := provision(t, fake, "A1")
 	before := inventory(t, fake)
@@ -196,6 +201,10 @@ func TestUnavailableInventoryAndCancellationPreserveResources(t *testing.T) {
 	fake.Unavailable = true
 	checkBlocked(t.Context(), hosts.ErrUnavailable)
 	fake.Unavailable = false
+	checkInventory(t, fake, before)
+	fake.Stale = true
+	checkBlocked(t.Context(), hosts.ErrStale)
+	fake.Stale = false
 	checkInventory(t, fake, before)
 	if err := fake.Cleanup(t.Context(), a); err != nil {
 		t.Fatal(err)
