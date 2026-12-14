@@ -39,3 +39,7 @@ Start with a private collaboration repository. Use pull requests for examples, c
 Publish only synthetic examples or material every owner approved. Start with a short recording of the capacity change and a diagram of who holds each credential. Later add one real pilot report with the baseline, the workload, job count, queue wait, startup time, cleanup failures and the impact on normal NAS use. Label simulations separately from live results. A documented failed cleanup and recovery is more persuasive than an unverified claim about savings.
 
 Before a release, a second person should be able to install the pinned version, run a test, reduce capacity, diagnose a failure and roll back using only the supplied guide. [The delivery plan](PLAN.md) defines those checks.
+
+## License
+
+Spore is available under the [MIT License](LICENSE).
