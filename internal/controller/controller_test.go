@@ -100,8 +100,9 @@ func TestRestartDuringDispatch(t *testing.T) {
 				apply(t, c, "pause", "capacity 3 6 12 72", "enqueue A alice web",
 					"enqueue C alice web", "enqueue B bob api", "enqueue D bob api")
 				check(t, c.Apply("resume"))
-				if len(h.requests) != 0 {
-					t.Fatalf("host contacted while recording reservations: %v", h.requests)
+				c = reopen(t, path, h)
+				if active := c.Snapshot().Active; len(active) != len(order) || len(h.requests) != 0 {
+					t.Fatalf("before provisioning: held %+v, requests %v", active, h.requests)
 				}
 				interruptProvision(t, c, h, id, stage)
 				created := i
