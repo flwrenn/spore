@@ -1,0 +1,111 @@
+"""Report CodeRabbit coverage of one PR. Never write to the forge."""
+
+import argparse
+import subprocess
+import sys
+import time
+from functools import cache
+
+from coverage_policy import coverage
+from evidence import parse_review
+from github_data import GitHub
+
+
+EXCLUSIONS = {"flwrenn/rally": {"pnpm-lock.yaml"}, "flwrenn/spore": set()}
+
+
+def latest_run(api, sha, reset):
+    runs = [r for r in api.runs(sha) if r["started_at"] and r["started_at"] > reset]
+    return max(runs, key=lambda r: (r["started_at"], r["id"]), default=None)
+
+
+def completed(run):
+    return (run and run["status"] == "completed" and run["conclusion"] == "success"
+            and run["output"]["title"] == "Finished"
+            and (run["output"]["summary"] or "").startswith("Result: Success - Review completed\n"))
+
+
+def path_skip(run):
+    if not run or run["status"] != "completed" or run["conclusion"] != "skipped":
+        return False
+    title = run["output"]["title"]
+    summary = run["output"]["summary"] or ""
+    return (title in {"No files to review", "Review skipped: all files excluded by path filters"}
+            and summary.partition("\n")[0] == f"Result: Skipped - {title}")
+
+
+def assess(api, revision, run, reset):
+    if not completed(run) and not path_skip(run):
+        return False, "CodeRabbit skipped, failed or did not complete this review."
+
+    merge_base, commits = api.history(revision)
+    on_branch = set(commits)
+    excluded = EXCLUSIONS[api.repo]
+
+    @cache
+    def check(sha):
+        return run if sha == revision.head else latest_run(api, sha, reset)
+
+    reviews = []
+    for record in api.reports():
+        review = parse_review(record)
+        if not review or review.at <= reset or review.end not in on_branch:
+            continue
+        result = check(review.end)
+        if completed(result) and result["started_at"] <= review.at <= result["completed_at"]:
+            reviews.append(review)
+
+    if not reviews and not path_skip(run):
+        return False, "No verified CodeRabbit report for this PR and commit."
+    verdict = coverage(merge_base, commits, reviews, api.files, excluded,
+                       lambda sha: path_skip(check(sha)))
+    if verdict == "covered" and completed(run):
+        return True, "Confirmed CodeRabbit coverage through this commit."
+    if verdict == "excluded" and path_skip(run):
+        return True, "Confirmed only the excluded root lockfile changed since the last review or PR base."
+    return False, "Review coverage is incomplete. Request a full CodeRabbit review on this revision."
+
+
+def report(api, expected_head=None, expected_target=None, wait=0):
+    revision = api.revision()
+    if revision.draft:
+        return False, "Draft PR. Check again when ready."
+    if ((expected_head and revision.head != expected_head)
+            or (expected_target and revision.target != expected_target)):
+        return False, "Stale workflow. Run the check for the current PR head and target."
+    reset = api.reset_at()
+    deadline = time.monotonic() + wait
+    while True:
+        run = latest_run(api, revision.head, reset)
+        if run and run["status"] == "completed":
+            break
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False, "Missing, stale or pending CodeRabbit review on this PR head."
+        time.sleep(min(20, remaining))
+
+    result = assess(api, revision, run, reset)
+    if api.revision() != revision or api.reset_at() != reset:
+        return False, "PR changed during verification. Check the latest revision."
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("repo", choices=EXCLUSIONS)
+    parser.add_argument("number", type=int)
+    parser.add_argument("--head")
+    parser.add_argument("--target")
+    parser.add_argument("--wait", type=int, default=0, help="seconds to allow for a review in CI")
+    args = parser.parse_args()
+    api = GitHub(args.repo, args.number)
+    try:
+        ok, reason = report(api, args.head, args.target, args.wait)
+    except (OSError, subprocess.SubprocessError, KeyError, ValueError):
+        ok, reason = False, "Could not verify complete GitHub evidence. Check API access and comparison limits."
+    print(f"{args.repo}#{args.number} {'PASS' if ok else 'BLOCKED'}: {reason}")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
