@@ -328,6 +328,25 @@ func TestStaleCopyCannotForkHistory(t *testing.T) {
 	}
 }
 
+func TestRejectedControllerCopyKeepsOwner(t *testing.T) {
+	h := new(host)
+	c, path := create(t, h)
+	apply(t, c, "pause", "offline carol", "resume")
+	stale := *c
+	apply(t, c, "enqueue A1 alice web")
+	first, _ := c.Allocation("A1")
+
+	if err := stale.Apply("enqueue A1 bob api"); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("stale enqueue: %v", err)
+	}
+	apply(t, c, "boot A1 ok")
+	fresh := reopen(t, path, h)
+	got, _ := fresh.Allocation("A1")
+	if job := fresh.Snapshot().Active[0]; job.Owner != "alice" || got != first {
+		t.Fatalf("rejected enqueue changed Alice's reservation: job=%+v allocation=%+v", job, got)
+	}
+}
+
 func TestFailedCreateLeavesHostUnbound(t *testing.T) {
 	h := new(host)
 	cfg, err := config.Load("../../capacity.example.json")
