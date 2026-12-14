@@ -1,0 +1,55 @@
+// Package hosts tracks the disposable worker and workspace assigned to a job attempt.
+package hosts
+
+import (
+	"context"
+	"errors"
+	"unicode"
+	"unicode/utf8"
+)
+
+type AttemptID string
+type WorkerID string
+type WorkspaceID string
+
+func (id AttemptID) valid() bool {
+	if id == "" || !utf8.ValidString(string(id)) {
+		return false
+	}
+	for _, r := range id {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// An Allocation binds an attempt to the IDs issued by one host, even after cleanup.
+type Allocation struct {
+	Attempt   AttemptID
+	Worker    WorkerID
+	Workspace WorkspaceID
+}
+
+// Inventory is a snapshot of present resources. An empty attempt ID marks an unowned resource.
+type Inventory struct {
+	Workers    map[WorkerID]AttemptID
+	Workspaces map[WorkspaceID]AttemptID
+}
+
+var (
+	ErrInvalidAttempt = errors.New("hosts: invalid attempt ID")
+	ErrUnavailable    = errors.New("hosts: inventory unavailable")
+	ErrOwnership      = errors.New("hosts: resource ownership does not match allocation")
+)
+
+// A Host refuses changes when it cannot verify its inventory.
+type Host interface {
+	// Provision returns the original allocation on retry without recreating
+	// missing resources. Check Inventory to see which ones still exist.
+	Provision(context.Context, AttemptID) (Allocation, error)
+	Inventory(context.Context) (Inventory, error)
+	// Cleanup verifies the allocation and both owners before removing either
+	// resource. Repeating cleanup for the same allocation is safe.
+	Cleanup(context.Context, Allocation) error
+}
