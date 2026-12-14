@@ -31,6 +31,7 @@ func simulate(args []string, out, errOut io.Writer) error {
 		f.PrintDefaults()
 	}
 	file := f.String("config", "", "initial JSON capacity file (default capacity.example.json)")
+	lifecycle := f.Bool("lifecycle", false, "simulate worker boot, execution, diagnostics export and cleanup")
 	save := f.String("save", "", "write a new checkpoint after the final event")
 	resume := f.String("resume", "", "replay an existing checkpoint before reading new events")
 	inventory := f.String("inventory", "", "JSON array of occupied job IDs, required with -resume")
@@ -41,30 +42,39 @@ func simulate(args []string, out, errOut io.Writer) error {
 	if f.NArg() != 1 {
 		return fmt.Errorf("provide one scenario file, e.g. spore simulate examples/pilot.events")
 	}
-	var missing string
+	var optionErr error
 	f.Visit(func(option *flag.Flag) {
 		if option.Value.String() == "" {
-			missing = option.Name
+			optionErr = fmt.Errorf("-%s requires a filename", option.Name)
+		} else if option.Name == "lifecycle" && *resume != "" {
+			optionErr = fmt.Errorf("-resume uses the saved mode, omit -lifecycle")
 		}
 	})
-	if missing != "" {
-		return fmt.Errorf("-%s requires a filename", missing)
+	if optionErr != nil {
+		return optionErr
 	}
-	history, err := initialHistory(*file, *resume, *inventory)
+	history, err := initialHistory(*file, *resume, *inventory, *lifecycle)
 	if err != nil {
 		return err
 	}
 	slots, _ := history.Initial.Capacity()
-	s := scheduler.New(slots)
+	newScheduler := scheduler.New
+	if history.Lifecycle {
+		newScheduler = scheduler.NewLifecycle
+	}
+	s := newScheduler(slots)
+	completed := 0
 	if *resume != "" {
 		for i, event := range history.Events {
 			if _, err := advance(s, history.Initial, event); err != nil {
 				return fmt.Errorf("%s: saved event %d: %w", *resume, i+1, err)
 			}
 		}
-		if err := verifyInventory(*inventory, s.Snapshot().Active); err != nil {
+		restored := s.Snapshot()
+		if err := verifyInventory(*inventory, restored.Active); err != nil {
 			return err
 		}
+		completed = len(restored.Completed)
 	}
 	input, err := os.Open(f.Arg(0))
 	if err != nil {
@@ -86,11 +96,14 @@ func simulate(args []string, out, errOut io.Writer) error {
 		if *save != "" {
 			history.Events = append(history.Events, event)
 		}
-		step := frame{Line: line, Event: event, Started: started, State: s.Snapshot()}
+		step := frame{Line: line, Event: event, Started: started}
 		if *asJSON {
+			step.State = s.Snapshot()
 			err = enc.Encode(step)
 		} else {
+			step.State = s.SnapshotSince(completed)
 			err = step.print(out)
+			completed += len(step.State.Completed)
 		}
 		if err != nil {
 			return err
@@ -109,7 +122,7 @@ func simulate(args []string, out, errOut io.Writer) error {
 	return nil
 }
 
-func initialHistory(file, resume, inventory string) (checkpoint, error) {
+func initialHistory(file, resume, inventory string, lifecycle bool) (checkpoint, error) {
 	if (resume == "") != (inventory == "") {
 		return checkpoint{}, fmt.Errorf("provide -resume and -inventory together")
 	}
@@ -123,7 +136,7 @@ func initialHistory(file, resume, inventory string) (checkpoint, error) {
 		file = "capacity.example.json"
 	}
 	cfg, err := config.Load(file)
-	return checkpoint{Initial: cfg}, err
+	return checkpoint{Initial: cfg, Lifecycle: lifecycle}, err
 }
 
 func verifyInventory(path string, active []scheduler.Active) error {
@@ -184,13 +197,22 @@ func apply(s *scheduler.State, initial config.Config, tokens []string) error {
 		return nil
 	case cmd == "cancel" && len(args) == 1:
 		return s.Cancel(args[0])
+	case cmd == "fail" && len(args) == 1:
+		return s.Fail(args[0])
 	case cmd == "finish" && len(args) == 1:
 		return s.Finish(args[0])
-	case cmd == "cleanup" && len(args) == 2 && (args[1] == "ok" || args[1] == "failed"):
-		return s.Cleanup(args[0], args[1] == "ok")
-	default:
-		return fmt.Errorf("invalid event %q (check its arguments)", strings.Join(tokens, " "))
+	case len(args) == 2 && (args[1] == "ok" || args[1] == "failed"):
+		success := args[1] == "ok"
+		switch cmd {
+		case "boot":
+			return s.Boot(args[0], success)
+		case "export":
+			return s.Export(args[0], success)
+		case "cleanup":
+			return s.Cleanup(args[0], success)
+		}
 	}
+	return fmt.Errorf("invalid event %q (check its arguments)", strings.Join(tokens, " "))
 }
 
 func (f frame) print(out io.Writer) error {
@@ -202,6 +224,10 @@ func (f frame) print(out io.Writer) error {
 	for _, j := range f.Started {
 		started = append(started, j.ID)
 	}
-	_, err := fmt.Fprintf(out, "%3d  %-27s held=%d/%d  waiting=%d  started=%v  active=%v\n", f.Line, f.Event, len(active), f.State.Slots, len(f.State.Waiting), started, active)
+	result := ""
+	for _, job := range f.State.Completed {
+		result += fmt.Sprintf("  completed=%s outcome=%s diagnostics=%s", job.ID, job.Outcome, job.Diagnostics)
+	}
+	_, err := fmt.Fprintf(out, "%3d  %-27s held=%d/%d  waiting=%d  started=%v  active=%v%s\n", f.Line, f.Event, len(active), f.State.Slots, len(f.State.Waiting), started, active, result)
 	return err
 }

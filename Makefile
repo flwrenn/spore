@@ -1,6 +1,6 @@
 GO ?= go
 
-.PHONY: build check demo
+.PHONY: build check demo lifecycle
 
 build:
 	$(GO) build -trimpath -o bin/spore ./cmd/spore
@@ -13,3 +13,6 @@ check:
 demo: build
 	./bin/spore plan
 	./bin/spore simulate examples/pilot.events
+
+lifecycle: build
+	./bin/spore simulate -lifecycle examples/worker.events

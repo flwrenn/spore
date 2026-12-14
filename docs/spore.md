@@ -54,6 +54,30 @@ Each line contains one command and space-separated arguments. Blank lines and li
 
 The scheduler chooses the least recently served eligible owner, then that owner's least recently served repository. Ties follow arrival order. Within a repository the oldest job starts first. No start preempts an active job.
 
+## Simulate the worker lifecycle
+
+```sh
+./bin/spore simulate -lifecycle examples/worker.events
+./bin/spore simulate -lifecycle -json examples/worker.events
+```
+
+Use `-lifecycle` to step through boot and diagnostics export explicitly. The default queue simulation still assumes an immediate boot and goes straight to cleanup after execution. Each ID identifies one attempt. In lifecycle mode, `started` marks the reservation for a new worker. The job starts executing when its boot succeeds.
+
+| Event | Required phase | Effect |
+| --- | --- | --- |
+| `enqueue ID OWNER REPO` | New attempt | Wait until dispatch reserves a slot and enters `booting`. |
+| `boot ID ok` | `booting` | Enter `running`. |
+| `boot ID failed` | `booting` | Record `boot_failed` and enter `exporting` for startup diagnostics. |
+| `finish ID` or `fail ID` | `running` | Record `succeeded` or `failed` and enter `exporting`. |
+| `cancel ID` | Waiting, `booting` or `running` | A waiting job closes immediately with diagnostics skipped. A reserved job enters `exporting` with outcome `cancelled`. |
+| `export ID ok` or `export ID failed` | `exporting` | Record diagnostics status independently of the job outcome. Both paths enter `cleaning`. |
+| `cleanup ID failed` | `cleaning` or `quarantined` | Keep the worker and its slot in `quarantined` until cleanup succeeds. |
+| `cleanup ID ok` | `cleaning` or `quarantined` | Release the reservation, record the result and dispatch eligible work. |
+
+Pausing or lowering capacity affects new grants only. An out-of-order event stops the simulation at that line. A simulated failure such as `fail A1` is a valid event, so the scenario can continue through teardown.
+
+The text trace prints each completed result once. The JSON snapshot includes `outcome` and `diagnostics` on active workers as they become known. Once any attempts close, `state.completed` lists their results in completion order. These events model whether diagnostics were saved. They never read or write real logs.
+
 ## Resume after a simulated restart
 
 The first command pauses the scheduler after cleanup of A1 fails. The second starts a new process and compares the saved reservations with a simulated host inventory before accepting another event.
@@ -67,6 +91,6 @@ In the first line after restart, A1 still holds a quarantined slot. Repeating it
 
 The inventory is a JSON array containing one job attempt ID for each occupied worker, including workers in cleanup or quarantine. Order is irrelevant. Use `[]` for an empty host. To try a mismatch, save `[]` to a separate file and pass it to the second command. Spore refuses to continue when a reservation is missing, duplicated or unexpected. It leaves the original checkpoint alone.
 
-Each checkpoint includes the initial capacity and accepted events. Spore replays them silently to recover past job IDs, rotation order, capacity changes, offline owners and active reservations. Only events from the new input appear in the output. Use `-save` with a **new filename** to record the extended history. Omit `-config` on resume. The checkpoint already contains the original settings.
+Each checkpoint includes the initial capacity, simulation mode and accepted events. Spore replays them silently to recover past job IDs, rotation order, capacity changes, offline owners, worker phases and results. Only events from the new input appear in the output. Use `-save` with a **new filename** to record the extended history. Omit `-config` and `-lifecycle` on resume. Older checkpoints use the original queue mode. Include booting and exporting workers in the inventory alongside the other reserved workers.
 
 Spore writes the checkpoint after a successful scenario. Use a local filesystem that supports hard links. The checksum detects accidental damage. Keep the files private and use trusted inputs. Saving the full history costs space and replay time as the scenario grows. A real host will need durable reservations before boot, verified VM identities and recovery from an interruption between events.

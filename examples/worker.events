@@ -1,0 +1,30 @@
+# Alice's first build fails. Bob waits through export and a cleanup retry.
+enqueue A1 alice web
+enqueue A2 alice web
+enqueue B1 bob tooling
+boot A1 ok
+fail A1
+export A1 ok
+cleanup A1 failed
+cleanup A1 ok
+
+# Bob's build succeeds even though his diagnostics cannot be saved.
+boot B1 ok
+finish B1
+export B1 failed
+cleanup B1 ok
+
+# A startup failure still needs diagnostics and cleanup.
+boot A2 failed
+export A2 ok
+cleanup A2 ok
+
+enqueue B2 bob tooling
+enqueue A3 alice web
+cancel B2
+export B2 ok
+cleanup B2 ok
+boot A3 ok
+finish A3
+export A3 ok
+cleanup A3 ok

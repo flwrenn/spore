@@ -18,22 +18,33 @@ type Job struct {
 
 type Active struct {
 	Job
-	Phase string `json:"phase"`
+	Phase       string `json:"phase"`
+	Outcome     string `json:"outcome,omitempty"`
+	Diagnostics string `json:"diagnostics,omitempty"`
+}
+
+type Result struct {
+	Job
+	Outcome     string `json:"outcome"`
+	Diagnostics string `json:"diagnostics"`
 }
 
 type Snapshot struct {
-	Slots   int      `json:"slots"`
-	Paused  bool     `json:"paused"`
-	Offline []string `json:"offline"`
-	Waiting []Job    `json:"waiting"`
-	Active  []Active `json:"active"`
+	Slots     int      `json:"slots"`
+	Paused    bool     `json:"paused"`
+	Offline   []string `json:"offline"`
+	Waiting   []Job    `json:"waiting"`
+	Active    []Active `json:"active"`
+	Completed []Result `json:"completed,omitempty"`
 }
 
 type status string
 
 const (
 	waiting     status = "waiting"
+	booting     status = "booting"
 	running     status = "running"
+	exporting   status = "exporting"
 	cleaning    status = "cleaning"
 	quarantined status = "quarantined"
 	// closed jobs were cancelled while waiting or cleaned up. They stay
@@ -42,20 +53,24 @@ const (
 )
 
 type entry struct {
-	job    Job
-	status status
+	job         Job
+	status      status
+	outcome     string
+	diagnostics string
 }
 
 type queue struct{ owner, repo string }
 
 type State struct {
-	slots   int
-	paused  bool
-	offline map[string]bool
+	lifecycle bool
+	slots     int
+	paused    bool
+	offline   map[string]bool
 
-	jobs    map[string]*entry
-	waiting []*entry // arrival order
-	active  []*entry // start order; each holds a slot until cleanup succeeds
+	jobs      map[string]*entry
+	waiting   []*entry // arrival order
+	active    []*entry // start order; each holds a slot until cleanup succeeds
+	completed []Result
 
 	// Rotation: the eligible queue that started a job least recently is next.
 	// The stamp is the value of starts when the queue last started a job, and
@@ -73,6 +88,13 @@ func New(slots int) *State {
 		ownerStart: map[string]uint64{},
 		repoStart:  map[queue]uint64{},
 	}
+}
+
+// NewLifecycle requires explicit boot and diagnostics events for each worker.
+func NewLifecycle(slots int) *State {
+	s := New(slots)
+	s.lifecycle = true
+	return s
 }
 
 func (s *State) Enqueue(j Job) error {
@@ -128,11 +150,25 @@ func (s *State) Cancel(id string) error {
 	switch e.status {
 	case waiting:
 		s.waiting = without(s.waiting, e)
-		e.status = closed
-	case running:
-		e.status = cleaning
+		e.outcome, e.diagnostics = "cancelled", "skipped"
+		s.close(e)
+	case booting, running:
+		s.stop(e, "cancelled")
 	default:
 		return fmt.Errorf("scheduler: cancel %q: job is %s", id, e.status)
+	}
+	return nil
+}
+
+func (s *State) Boot(id string, success bool) error {
+	e, err := s.worker("boot", id, booting)
+	if err != nil {
+		return err
+	}
+	if success {
+		e.status = running
+	} else {
+		s.stop(e, "boot_failed")
 	}
 	return nil
 }
@@ -144,6 +180,38 @@ func (s *State) Finish(id string) error {
 	}
 	if e.status != running {
 		return fmt.Errorf("scheduler: finish %q: job is %s", id, e.status)
+	}
+	s.stop(e, "succeeded")
+	return nil
+}
+
+func (s *State) Fail(id string) error {
+	e, err := s.worker("fail", id, running)
+	if err != nil {
+		return err
+	}
+	s.stop(e, "failed")
+	return nil
+}
+
+func (s *State) stop(e *entry, outcome string) {
+	if s.lifecycle {
+		e.outcome = outcome
+		e.status = exporting
+	} else {
+		e.status = cleaning
+	}
+}
+
+func (s *State) Export(id string, success bool) error {
+	e, err := s.worker("export", id, exporting)
+	if err != nil {
+		return err
+	}
+	if success {
+		e.diagnostics = "ok"
+	} else {
+		e.diagnostics = "failed"
 	}
 	e.status = cleaning
 	return nil
@@ -163,8 +231,15 @@ func (s *State) Cleanup(id string, success bool) error {
 		return nil
 	}
 	s.active = without(s.active, e)
-	e.status = closed
+	s.close(e)
 	return nil
+}
+
+func (s *State) close(e *entry) {
+	e.status = closed
+	if s.lifecycle {
+		s.completed = append(s.completed, Result{Job: e.job, Outcome: e.outcome, Diagnostics: e.diagnostics})
+	}
 }
 
 // Dispatch starts waiting jobs until the slots are full or no eligible job is
@@ -177,7 +252,11 @@ func (s *State) Dispatch() []Job {
 			break
 		}
 		s.waiting = without(s.waiting, e)
-		e.status = running
+		if s.lifecycle {
+			e.status = booting
+		} else {
+			e.status = running
+		}
 		s.active = append(s.active, e)
 
 		s.starts++
@@ -219,12 +298,18 @@ func (s *State) next() *entry {
 }
 
 func (s *State) Snapshot() Snapshot {
+	return s.SnapshotSince(0)
+}
+
+// SnapshotSince skips the first reported results while retaining the full queue.
+func (s *State) SnapshotSince(reported int) Snapshot {
 	snap := Snapshot{
-		Slots:   s.slots,
-		Paused:  s.paused,
-		Offline: make([]string, 0, len(s.offline)),
-		Waiting: make([]Job, 0, len(s.waiting)),
-		Active:  make([]Active, 0, len(s.active)),
+		Slots:     s.slots,
+		Paused:    s.paused,
+		Offline:   make([]string, 0, len(s.offline)),
+		Waiting:   make([]Job, 0, len(s.waiting)),
+		Active:    make([]Active, 0, len(s.active)),
+		Completed: slices.Clone(s.completed[reported:]),
 	}
 	for owner := range s.offline {
 		snap.Offline = append(snap.Offline, owner)
@@ -234,9 +319,25 @@ func (s *State) Snapshot() Snapshot {
 		snap.Waiting = append(snap.Waiting, e.job)
 	}
 	for _, e := range s.active {
-		snap.Active = append(snap.Active, Active{Job: e.job, Phase: string(e.status)})
+		snap.Active = append(snap.Active, Active{
+			Job: e.job, Phase: string(e.status), Outcome: e.outcome, Diagnostics: e.diagnostics,
+		})
 	}
 	return snap
+}
+
+func (s *State) worker(op, id string, phase status) (*entry, error) {
+	if !s.lifecycle {
+		return nil, fmt.Errorf("scheduler: %s requires lifecycle mode", op)
+	}
+	e, err := s.find(op, id)
+	if err != nil {
+		return nil, err
+	}
+	if e.status != phase {
+		return nil, fmt.Errorf("scheduler: %s %q: job is %s", op, id, e.status)
+	}
+	return e, nil
 }
 
 func (s *State) find(op, id string) (*entry, error) {
