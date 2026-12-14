@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -118,7 +119,7 @@ func (c *Controller) Apply(event string) error {
 
 func (c *Controller) record(events ...string) error {
 	next := c.saved
-	next.Events = append(next.Events, events...)
+	next.Events = append(slices.Clip(next.Events), events...)
 	s, err := next.replay()
 	if err != nil {
 		return err
