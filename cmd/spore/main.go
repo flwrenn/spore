@@ -11,7 +11,7 @@ import (
 const usage = `spore | offline CI capacity and scheduling
 Usage:
   spore plan [-config FILE] [-current FILE] [-reserved N] [-json]
-  spore simulate [-config FILE] [-json] FILE.events
+  spore simulate [-config FILE | -resume FILE -inventory FILE] [-save FILE] [-json] FILE.events
 
 Run a command with -help for its options. No network or infrastructure changes.
 `

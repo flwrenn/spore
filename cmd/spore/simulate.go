@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/flwrenn/spore/internal/config"
 	"github.com/flwrenn/spore/internal/scheduler"
@@ -28,7 +30,10 @@ func simulate(args []string, out, errOut io.Writer) error {
 		fmt.Fprintln(errOut, "Usage: spore simulate [options] FILE.events")
 		f.PrintDefaults()
 	}
-	file := f.String("config", "capacity.example.json", "initial JSON capacity file")
+	file := f.String("config", "", "initial JSON capacity file (default capacity.example.json)")
+	save := f.String("save", "", "write a new checkpoint after the final event")
+	resume := f.String("resume", "", "replay an existing checkpoint before reading new events")
+	inventory := f.String("inventory", "", "JSON array of occupied job IDs, required with -resume")
 	asJSON := f.Bool("json", false, "emit one JSON snapshot per event")
 	if err := f.Parse(args); err != nil {
 		return err
@@ -36,17 +41,36 @@ func simulate(args []string, out, errOut io.Writer) error {
 	if f.NArg() != 1 {
 		return fmt.Errorf("provide one scenario file, e.g. spore simulate examples/pilot.events")
 	}
-	cfg, err := config.Load(*file)
+	var missing string
+	f.Visit(func(option *flag.Flag) {
+		if option.Value.String() == "" {
+			missing = option.Name
+		}
+	})
+	if missing != "" {
+		return fmt.Errorf("-%s requires a filename", missing)
+	}
+	history, err := initialHistory(*file, *resume, *inventory)
 	if err != nil {
 		return err
+	}
+	slots, _ := history.Initial.Capacity()
+	s := scheduler.New(slots)
+	if *resume != "" {
+		for i, event := range history.Events {
+			if _, err := advance(s, history.Initial, event); err != nil {
+				return fmt.Errorf("%s: saved event %d: %w", *resume, i+1, err)
+			}
+		}
+		if err := verifyInventory(*inventory, s.Snapshot().Active); err != nil {
+			return err
+		}
 	}
 	input, err := os.Open(f.Arg(0))
 	if err != nil {
 		return err
 	}
 	defer input.Close()
-	slots, _ := cfg.Capacity()
-	s := scheduler.New(slots)
 	enc := json.NewEncoder(out)
 	scanner := bufio.NewScanner(input)
 	events := 0
@@ -55,10 +79,13 @@ func simulate(args []string, out, errOut io.Writer) error {
 		if event == "" || strings.HasPrefix(event, "#") {
 			continue
 		}
-		if err := apply(s, cfg, strings.Fields(event)); err != nil {
+		started, err := advance(s, history.Initial, event)
+		if err != nil {
 			return fmt.Errorf("%s:%d: %w", input.Name(), line, err)
 		}
-		started := s.Dispatch()
+		if *save != "" {
+			history.Events = append(history.Events, event)
+		}
 		step := frame{Line: line, Event: event, Started: started, State: s.Snapshot()}
 		if *asJSON {
 			err = enc.Encode(step)
@@ -76,7 +103,59 @@ func simulate(args []string, out, errOut io.Writer) error {
 	if events == 0 {
 		return fmt.Errorf("%s: no events", input.Name())
 	}
+	if *save != "" {
+		return history.save(*save)
+	}
 	return nil
+}
+
+func initialHistory(file, resume, inventory string) (checkpoint, error) {
+	if (resume == "") != (inventory == "") {
+		return checkpoint{}, fmt.Errorf("provide -resume and -inventory together")
+	}
+	if resume != "" {
+		if file != "" {
+			return checkpoint{}, fmt.Errorf("-resume uses the saved capacity, omit -config")
+		}
+		return loadCheckpoint(resume)
+	}
+	if file == "" {
+		file = "capacity.example.json"
+	}
+	cfg, err := config.Load(file)
+	return checkpoint{Initial: cfg}, err
+}
+
+func verifyInventory(path string, active []scheduler.Active) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("inventory: %w", err)
+	}
+	var observed []string
+	if err := json.Unmarshal(data, &observed); err != nil || observed == nil || !utf8.Valid(data) {
+		return fmt.Errorf("inventory %s: expected a JSON array of job IDs", path)
+	}
+	expected := make([]string, len(active))
+	for i, job := range active {
+		expected[i] = job.ID
+	}
+	slices.Sort(expected)
+	slices.Sort(observed)
+	if !slices.Equal(expected, observed) {
+		return fmt.Errorf("inventory %s: expected occupied IDs %q, found %q", path, expected, observed)
+	}
+	return nil
+}
+
+func advance(s *scheduler.State, initial config.Config, event string) ([]scheduler.Job, error) {
+	tokens := strings.Fields(event)
+	if len(tokens) == 0 || !utf8.ValidString(event) {
+		return nil, fmt.Errorf("expected a nonempty UTF-8 event")
+	}
+	if err := apply(s, initial, tokens); err != nil {
+		return nil, err
+	}
+	return s.Dispatch(), nil
 }
 
 func apply(s *scheduler.State, initial config.Config, tokens []string) error {
