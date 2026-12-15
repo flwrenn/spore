@@ -84,7 +84,7 @@ func Open(path string, host hosts.Host) (*Controller, error) {
 }
 
 func (h *history) bind(host hosts.Host, snapshot scheduler.Snapshot, path string, publish func(string, string) error) error {
-	issued, err := host.UnboundAllocations()
+	issued, err := host.IssuedAllocations("")
 	if err != nil {
 		return err
 	}
@@ -107,7 +107,11 @@ func (h *history) bind(host hosts.Host, snapshot scheduler.Snapshot, path string
 	}
 	for _, job := range snapshot.Completed {
 		if job.Diagnostics != "skipped" {
-			delete(issued, hosts.AttemptID(job.ID))
+			id := hosts.AttemptID(job.ID)
+			if _, ok := issued[id]; !ok {
+				return hosts.ErrOwnership
+			}
+			delete(issued, id)
 		}
 	}
 	if len(issued) != 0 {

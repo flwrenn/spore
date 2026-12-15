@@ -46,9 +46,9 @@ var (
 
 // A Host refuses changes when it cannot verify its inventory.
 type Host interface {
-	// UnboundAllocations returns a detached copy of all replies issued before
-	// binding, including cleaned attempts. A bound host returns ErrOwnership.
-	UnboundAllocations() (map[AttemptID]Allocation, error)
+	// IssuedAllocations returns a detached copy of the host's replies at
+	// the current revision, including allocations that have been cleaned up.
+	IssuedAllocations(current Revision) (map[AttemptID]Allocation, error)
 	// CheckHistory compares the controller's revision with the host's local
 	// record, even when inventory is unavailable. Only an unbound host accepts
 	// an empty revision. If save is supplied, advance only after it succeeds.
