@@ -14,6 +14,10 @@ class Revision:
     draft: bool
 
 
+class UnverifiableRange(ValueError):
+    pass
+
+
 class GitHub:
     def __init__(self, repo: str, number: int):
         self.repo = repo
@@ -74,7 +78,7 @@ class GitHub:
     def complete_comparison(self, base, head):
         result = self.compare(base, head)
         if len(result["files"]) >= 300:
-            raise ValueError("the comparison may have truncated files")
+            raise UnverifiableRange("the comparison may have truncated files")
         return result
 
     def history(self, revision):
@@ -92,7 +96,7 @@ class GitHub:
     def files(self, start, end):
         diff = self.complete_comparison(start, end)
         if diff["merge_base_commit"]["sha"] != start:
-            raise ValueError("review range is not ancestral")
+            raise UnverifiableRange("review range is not ancestral")
         paths = set()
         for item in diff["files"]:
             paths.add(item["filename"])

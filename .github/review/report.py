@@ -10,7 +10,7 @@ from functools import cache
 from archive import archived
 from coverage_policy import EXCLUSIONS, coverage
 from evidence import LockSkip, parse_evidence
-from github_data import GitHub
+from github_data import GitHub, UnverifiableRange
 
 
 def latest_run(api, sha, reset):
@@ -45,6 +45,12 @@ def assess(api, revision, run, reset):
     def check(sha):
         return run if sha == revision.head else latest_run(api, sha, reset)
 
+    def verified_files(start, end):
+        try:
+            return api.files(start, end)
+        except UnverifiableRange:
+            return set()
+
     reviews = []
     exclusions = set()
     live = (parse_evidence(record, api.repo) for record in api.reports())
@@ -67,7 +73,7 @@ def assess(api, revision, run, reset):
                     continue
                 review = replace(review, start=merge_base)
             reviews.append(review)
-        verdict = coverage(merge_base, commits, reviews, api.files, excluded, exclusions.__contains__)
+        verdict = coverage(merge_base, commits, reviews, verified_files, excluded, exclusions.__contains__)
         if verdict == "covered" and completed(run):
             return True, "Confirmed CodeRabbit coverage through this commit."
         if verdict == "excluded" and path_skip(run):
