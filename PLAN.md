@@ -88,7 +88,7 @@ After a controller interruption, call `Open` with the same fake host, then `Reco
 
 The CLI accepts `cleanup A1 ok` as a simulated outcome. The controller requires fresh evidence that both resources are gone. If A1's VM disappears during cleanup and its disk remains, `Reconcile` quarantines A1's slot. Other verified slots stay usable. On a one-slot host, B1 waits. After the fake host removes the disk, reconciliation releases the slot and reserves it for B1 ahead of A2.
 
-Reconciliation never deletes resources. Stale inventory or conflicting ownership blocks new starts. For example, an older file may report a completed job whose disk still exists. The controller checks the IDs the fake issued, even if an owner label changed or disappeared. Verify ownership and resolve the discrepancy on the host before retrying reconciliation.
+Reconciliation never deletes resources. Stale inventory or conflicting ownership blocks new starts. Before releasing any slot, the controller checks pending claims against the fake's issued IDs. It also checks those IDs for completed jobs, even if a leftover disk's owner label changed or disappeared. Verify ownership and resolve the discrepancy on the host before retrying reconciliation.
 
 Run `go test -v ./internal/controller` to exercise both interruptions. The fake stays in memory across controller restarts. The state file has no writer lock and grows with the event history. These checks cover controller interruption. Recovery after host power loss remains open.
 

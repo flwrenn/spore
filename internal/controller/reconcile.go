@@ -75,16 +75,20 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 	}
 	// Provision saves each reply before the next request. Only the first
 	// unconfirmed attempt can already have a worker or disk.
-	maxPendingClaims := 1
+	pending := 0
 	for _, job := range s.Active {
 		id := hosts.AttemptID(job.ID)
 		a := c.saved.Reservations[id]
 		if a == nil {
-			if inv.workerClaims[id] > maxPendingClaims || inv.diskClaims[id] > maxPendingClaims {
+			pending++
+			reply, ok := issued[id]
+			if !ok && inv.workerClaims[id]+inv.diskClaims[id] == 0 {
+				continue
+			}
+			if !ok || pending > 1 {
 				return inventory{}, fmt.Errorf("pending job %q: %w", id, hosts.ErrOwnership)
 			}
-			maxPendingClaims = 0
-			continue
+			a = &reply
 		}
 		if err := inv.check(*a); err != nil {
 			return inventory{}, err
