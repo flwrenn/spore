@@ -28,12 +28,12 @@ If you cannot split the change or preserve the code review, keep the PR blocked 
 
 Use a separate, clean checkout of trusted `main`. Until the verifier lands on `main`, use an independently reviewed copy pinned to the exact commit you inspected. Never run untrusted PR code with your GitHub credentials.
 
-From that trusted checkout, use Python 3.11 or newer and GitHub CLI signed in to GitHub.com. Substitute the PR number, full head SHA, target branch and its current full SHA. Read the target tip from the [branch reference](https://docs.github.com/en/rest/git/refs#get-a-reference). The PR's recorded base can lag behind it. The verifier only reads GitHub data.
+From that trusted checkout, use Python 3.11 or newer and GitHub CLI signed in to GitHub.com. Replace `OWNER/REPO` with `flwrenn/spore` for Spore or `flwrenn/rally` for Rally. Substitute the PR number, full head SHA, target branch and its current full SHA from that same repository. Read the target tip from the [branch reference](https://docs.github.com/en/rest/git/refs#get-a-reference). The PR's recorded base can lag behind it. The verifier only reads GitHub data.
 
 ```sh
 python3 -B -m unittest discover -s .github/review
-python3 -B .github/review/report.py flwrenn/spore 26 \
-  --head FULL_HEAD_SHA --target=main --target-sha FULL_TARGET_SHA
+python3 -B .github/review/report.py OWNER/REPO PR_NUMBER \
+  --head FULL_HEAD_SHA --target=TARGET_BRANCH --target-sha FULL_TARGET_SHA
 ```
 
 ## Direct merges only
