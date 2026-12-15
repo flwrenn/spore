@@ -119,6 +119,23 @@ class ReportTest(unittest.TestCase):
         }.__getitem__
         self.assertTrue(report(self.api)[0])
 
+    def test_truncated_review_range_cannot_block_or_replace_a_full_review(self):
+        previous = "e" * 40
+        self.api.history.return_value = START, [previous, END]
+        self.api.runs = lambda sha: [dict(RUN, head_sha=sha)]
+        old = dict(FORMAL, commit_id=previous, body=FORMAL["body"].replace(END, previous))
+        incremental = dict(CLEAN, body=CLEAN["body"].replace(START, previous))
+        del self.api.files
+        self.api.compare = lambda start, end: {
+            "merge_base_commit": {"sha": start},
+            "files": [{}] * 300 if end == previous else [{"filename": "a.py", "status": "modified"}],
+        }
+        for records in ([old, CLEAN], [CLEAN, old]):
+            self.api.reports.return_value = records
+            self.assertTrue(report(self.api)[0])
+        self.api.reports.return_value = [old, incremental]
+        self.assertFalse(report(self.api)[0])
+
     def test_retarget_or_rewrite_invalidates_an_earlier_run(self):
         self.api.reset_at.return_value = AT
         self.assertFalse(report(self.api)[0])
