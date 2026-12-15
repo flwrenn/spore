@@ -19,10 +19,11 @@ Spore includes `go.sum` so dependency checksums can be reviewed. If CodeRabbit o
 When code and the root lockfile change together, CodeRabbit must review every changed file. If it skips the lockfile, a later lockfile-only push cannot fill that gap.
 
 1. Save the intended lockfile update. In a new commit, restore just the root lockfile to its version at the PR merge base.
-2. Run `pnpm check`, push the code-only snapshot and request a full review. [Verify coverage locally](#verify-locally) and require **PASS**. If the walkthrough is the only evidence, confirm the archive job saved it before continuing. Never merge this intermediate snapshot.
-3. Reapply the intended lockfile update. Verify that only the root lockfile changed, run `pnpm check` and push. Confirm the path-filter skip and verify coverage again for the new head.
+2. Run `pnpm check`, push the code-only snapshot and request a full review. [Verify coverage locally](#verify-locally) and require **PASS**. Never merge this intermediate snapshot.
+3. If the full review exists only in the walkthrough, wait for **Archive CodeRabbit evidence** to finish. Run the same command with `--archive-only` at the same head and target. Require **PASS** before the next push. A saved notice alone cannot prove recovery.
+4. Reapply the intended lockfile update. Verify that only the root lockfile changed, run `pnpm check` and push. Confirm the path-filter skip and run normal verification for the new head.
 
-If you cannot split the change or preserve the code review, keep the PR blocked until a full review covers the code and the lockfile.
+If you cannot split the change or preserve the review, keep the PR blocked until a full review covers every file. Rally's `!pnpm-lock.yaml` filter excludes the root lockfile. Removing it would change the policy for future PRs, so involve the owner before changing the filter.
 
 ## Verify locally
 
@@ -35,6 +36,8 @@ python3 -B -m unittest discover -s .github/review
 python3 -B .github/review/report.py OWNER/REPO PR_NUMBER \
   --head FULL_HEAD_SHA --target=TARGET_BRANCH --target-sha FULL_TARGET_SHA
 ```
+
+Use the command as shown for merge decisions. For a recovery test, add `--archive-only` to ignore live reviews and walkthroughs. A live review can list extra files. The archive stores a digest that must match the changed paths exactly, so the same review can pass live and fail this test.
 
 ## Direct merges only
 
@@ -64,7 +67,7 @@ The read-only job waits up to 30 minutes. If a review finishes later, rerun the 
 
 ## Confirm archive recovery after rollout
 
-1. Use a ready PR whose first clean review appears only in the walkthrough. Confirm that **Archive CodeRabbit evidence** emitted a `CodeRabbit-v1` notice for that review before pushing a second change.
+1. Use a ready PR whose first clean review appears only in the walkthrough. Wait for **Archive CodeRabbit evidence** to finish, then require a local `--archive-only` **PASS** for that PR and revision before pushing a second change.
 2. Wait for the incremental review to replace the first report in the walkthrough. Keep the PR, head SHA, target branch, target SHA and trusted checkout fixed for the following checks.
 3. Add `--live-only` to the [local `report.py` command](#verify-locally). Continue only if it returns **BLOCKED** with `Live review evidence is incomplete`. A live **PASS** means the archive was unnecessary.
 4. Repeat without `--live-only` and require **PASS**. Repeat with `--live-only` to confirm the same incomplete result. If the reports or either branch changed during the test, start over.
