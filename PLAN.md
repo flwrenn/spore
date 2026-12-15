@@ -78,7 +78,9 @@ The budget is the share available for CI after the NAS, other services, diagnost
 
 The [offline controller](internal/controller/controller.go) uses a separate state file from the CLI's `spore-v1` checkpoints. Use one writer per file and one controller history per fake host. Each successful save gives the file a new revision. The fake remembers the latest revision and rejects a different history or a stale copy, even if both use the same job ID. You can rename the current file.
 
-When you open an older file without a revision, the controller writes its first revision only if the fake has no history yet. Use the original fake for this upgrade. The old file cannot prove which host issued its allocations.
+`Create` needs a fake that has never issued an allocation. Cleanup removes the resources but keeps the original reply for retries. Once the fake has a controller history, it accepts provisioning requests only at the current revision.
+
+To resume an older file without a revision, call `Open` on its original, unbound fake. The controller checks confirmed allocations against the fake's records and rejects unrelated allocations before writing the first revision. Only the first pending attempt may already have a pair from a lost reply. Matching records alone cannot prove which host issued them.
 
 `Apply` saves the event and every slot it reserves before `Provision` requests any workers. `Provision` saves each worker and workspace ID before requesting the next pair.
 

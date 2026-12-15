@@ -20,6 +20,13 @@ type Fake struct {
 	next     uint64
 }
 
+func (f *Fake) UnboundAllocations() (map[AttemptID]Allocation, error) {
+	if err := f.CheckHistory("", nil); err != nil {
+		return nil, err
+	}
+	return maps.Clone(f.issued), nil
+}
+
 func (f *Fake) CheckHistory(current Revision, save func(Revision) error) error {
 	if current != f.revision {
 		return ErrOwnership
@@ -46,6 +53,13 @@ func (f *Fake) ready(ctx context.Context) error {
 }
 
 func (f *Fake) Provision(ctx context.Context, id AttemptID) (Allocation, error) {
+	return f.ProvisionAt(ctx, id, "")
+}
+
+func (f *Fake) ProvisionAt(ctx context.Context, id AttemptID, current Revision) (Allocation, error) {
+	if err := f.CheckHistory(current, nil); err != nil {
+		return Allocation{}, err
+	}
 	if err := f.ready(ctx); err != nil {
 		return Allocation{}, err
 	}
