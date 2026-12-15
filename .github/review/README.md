@@ -10,30 +10,19 @@ Authors and agents must [verify coverage locally](#verify-locally) for the curre
 - **BLOCKED** means evidence is missing, stale or incomplete. Check the job output. If a GitHub lookup failed, retry verification before requesting another review. If CodeRabbit is still working, wait for it. If rate-limited, wait for capacity. A size limit needs a smaller PR.
 - If the advisory job reports incomplete live evidence, run the trusted local verifier first. If it confirms coverage from archived reports, record that result. If coverage is still incomplete, request `@coderabbitai full review` on its own line. Re-run verification after the review completes. A rewritten history or changed target needs fresh evidence.
 
-Spore has no exclusions. Rally allows a skip only when the root `pnpm-lock.yaml` is the sole change since the last confirmed review, or across the whole PR if there was no review. Both the check and bot comment must confirm a path-filter skip on the same PR and commit. The comment must name the root lockfile.
+Spore excludes no files from review, so CodeRabbit must cover every changed file. The Rally repository runs the same verifier scripts. Rally's lockfile exception, in [`coverage_policy.py`](coverage_policy.py), never applies to `flwrenn/spore`.
 
-Spore includes `go.sum` so dependency checksums can be reviewed. If CodeRabbit omits a required file, check its [default filters](https://docs.coderabbit.ai/pr-reviews/which-files#review-files-that-are-skipped-by-default). Override the exact pattern and request a full review. Coverage stays blocked until the file is reviewed.
-
-### Recover a mixed Rally change
-
-When code and the root lockfile change together, CodeRabbit must review every changed file. If it skips the lockfile, a later lockfile-only push cannot fill that gap.
-
-1. Save the intended lockfile update. In a new commit, restore just the root lockfile to its version at the PR merge base.
-2. Run `pnpm check`, push the code-only snapshot and request a full review. [Verify coverage locally](#verify-locally) and require **PASS**. Never merge this intermediate snapshot.
-3. If the full review exists only in the walkthrough, wait for **Archive CodeRabbit evidence** to finish. Run the same command with `--archive-only` at the same head and target. Require **PASS** before the next push. A saved notice alone cannot prove recovery.
-4. Reapply the intended lockfile update. Verify that only the root lockfile changed, run `pnpm check` and push. Confirm the path-filter skip and run normal verification for the new head.
-
-If you cannot split the change or preserve the review, keep the PR blocked until a full review covers every file. Rally's `!pnpm-lock.yaml` filter excludes the root lockfile. Removing it would change the policy for future PRs, so involve the owner before changing the filter.
+CodeRabbit skips `*.sum` files by default. [`.coderabbit.yaml`](../../.coderabbit.yaml) includes them so a future `go.sum` gets reviewed. If CodeRabbit omits any other changed file, check its [default filters](https://docs.coderabbit.ai/pr-reviews/which-files#review-files-that-are-skipped-by-default). Override the exact pattern and request a full review. Coverage stays blocked until the file is reviewed.
 
 ## Verify locally
 
-Use a separate, clean checkout of trusted `main`. Until the verifier lands on `main`, use an independently reviewed copy pinned to the exact commit you inspected. Never run untrusted PR code with your GitHub credentials.
+Use a separate, clean checkout of trusted `main`. Never run untrusted PR code with your GitHub credentials.
 
-From that trusted checkout, use Python 3.11 or newer and GitHub CLI signed in to GitHub.com. Replace `OWNER/REPO` with `flwrenn/spore` for Spore or `flwrenn/rally` for Rally. Substitute the PR number, full head SHA, target branch and its current full SHA from that same repository. Read the target tip from the [branch reference](https://docs.github.com/en/rest/git/refs#get-a-reference). The PR's recorded base can lag behind it. The verifier only reads GitHub data.
+From that trusted checkout, use Python 3.11 or newer and GitHub CLI signed in to GitHub.com. Substitute the PR number, full head SHA, target branch and its current full SHA. Read the target tip from the [branch reference](https://docs.github.com/en/rest/git/refs#get-a-reference). The PR's recorded base can lag behind it. The verifier only reads GitHub data.
 
 ```sh
 python3 -B -m unittest discover -s .github/review
-python3 -B .github/review/report.py OWNER/REPO PR_NUMBER \
+python3 -B .github/review/report.py flwrenn/spore PR_NUMBER \
   --head FULL_HEAD_SHA --target=TARGET_BRANCH --target-sha FULL_TARGET_SHA
 ```
 
@@ -53,15 +42,15 @@ GitHub's [merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-re
 
 The [coverage job](../workflows/review-coverage.yml) runs with `--live-only`. It reads repository contents, [pull requests](https://docs.github.com/en/rest/pulls/reviews#list-reviews-for-a-pull-request) and [checks](https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference). These permissions apply across the repository. Pull request access also permits reading [comments](https://docs.github.com/en/rest/issues/comments#list-issue-comments) and [timeline events](https://docs.github.com/en/rest/issues/timeline#list-timeline-events-for-an-issue). The job requests no separate Issues or Actions permission.
 
-The verifier runs from `main` or, for the setup PR, a reviewed commit pinned in the workflow. The PR can still change the workflow and use its read permissions. Review the workflow, checkout ref and permissions before relying on its result. PR tests run separately with only repository contents read access.
+The verifier runs from `main`. The PR can still change the workflow and use its read permissions. Review the workflow, checkout ref and permissions before relying on its result. PR tests run separately with only repository contents read access.
 
 The check matches the CodeRabbit app's completed run with its review or walkthrough for this PR. It compares each selected file list against GitHub's diff for that exact commit range, starting at the merge base. The verifier ignores reports it cannot parse, ranges with skipped files and ranges whose file lists may be incomplete. A full review can still cover the PR when an older range is unusable. If the PR diff itself reaches GitHub's file limit, verification stops. Checking whether an older commit belongs to the target branch only requires the merge base.
 
-CodeRabbit can replace a clean review when it edits its walkthrough. The [evidence workflow](../workflows/review-evidence.yml) runs from `main` and never runs code from the PR. It saves the commit range, review time and a SHA-256 digest of the sorted file names in one GitHub Actions notice. The digest fits even when the file list would exceed the [runner's message limit](https://github.com/actions/runner/blob/v2.337.0/src/Runner.Worker/ExecutionContext.cs#L132).
+CodeRabbit can replace a clean review when it edits its walkthrough. The [evidence workflow](../workflows/review-evidence.yml) runs from `main` and never runs code from the PR. It saves the commit range, review time and a SHA-256 digest of the sorted file names in one GitHub Actions notice. The digest fits even when the file list would exceed the [runner's message limit](https://github.com/actions/runner/blob/v2.337.0/src/Runner.Worker/ExecutionContext.cs#L146).
 
 If a live report disappears, the trusted local verifier checks each saved report against the same PR and CodeRabbit run. It stops reading the archive as soon as coverage is complete. An unavailable job or annotation contributes no evidence. The saved file set must match the changed files exactly. Rewriting history or changing targets still invalidates old evidence.
 
-Collection starts after this workflow reaches [the default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment). It cannot recover reports already overwritten. The verifier looks for up to 25 matching runs in the latest 1,000 successful comment workflows on `main`. If evidence is missing or expired, request a full review and rerun the check. For a paused review, use `@coderabbitai resume` first.
+Collection began when this workflow reached [the default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment) in [#26](https://github.com/flwrenn/spore/pull/26). It cannot recover reports overwritten before then. The verifier looks for up to 25 matching runs in the latest 1,000 successful comment workflows on `main`. If evidence is missing or expired, request a full review and rerun the check. For a paused review, use `@coderabbitai resume` first.
 
 The read-only job waits up to 30 minutes. If a review finishes later, rerun the job. Before requiring the check on `main`, ensure that a PR cannot weaken the workflow or policy that checks it.
 
