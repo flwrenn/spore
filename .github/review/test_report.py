@@ -103,6 +103,22 @@ class ReportTest(unittest.TestCase):
         }
         self.assertTrue(report(self.api)[0])
 
+    def test_old_report_cannot_block_a_full_review_after_a_large_target_update(self):
+        old_target, target, previous = "c" * 40, "d" * 40, "e" * 40
+        self.api.revision.return_value = replace(REVISION, base=target)
+        self.api.history.return_value = START, [previous, END]
+        self.api.runs = lambda sha: [dict(RUN, head_sha=sha)]
+        old = dict(FORMAL, commit_id=previous,
+                   body=FORMAL["body"].replace(START, old_target).replace(END, previous))
+        current = dict(CLEAN, body=CLEAN["body"].replace(START, target))
+        self.api.reports.return_value = [old, current]
+        self.api.get = {
+            f"compare/{old_target}...{target}": {"merge_base_commit": {"sha": old_target}, "files": [{}] * 300},
+            f"compare/{old_target}...{previous}": {"merge_base_commit": {"sha": START}, "files": []},
+            f"compare/{target}...{END}": {"merge_base_commit": {"sha": START}, "files": []},
+        }.__getitem__
+        self.assertTrue(report(self.api)[0])
+
     def test_retarget_or_rewrite_invalidates_an_earlier_run(self):
         self.api.reset_at.return_value = AT
         self.assertFalse(report(self.api)[0])
