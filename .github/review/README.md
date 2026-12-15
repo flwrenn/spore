@@ -4,7 +4,7 @@ Keep drafts quiet. Once a PR is ready, [CodeRabbit](../../.coderabbit.yaml) revi
 
 ## Before merging
 
-Authors and agents must [verify coverage locally](#verify-locally) for the current head and target of every layer. **CodeRabbit coverage (pilot)** is advisory. The PR can change the workflow and verifier that produce its result. A green checks summary can also include a [skipped review](https://docs.coderabbit.ai/pr-reviews/status-check).
+Authors and agents must [verify coverage locally](#verify-locally) for the current head and target of every layer. **CodeRabbit coverage (pilot)** is advisory because a PR can change the workflow itself. A green checks summary can also include a [skipped review](https://docs.coderabbit.ai/pr-reviews/status-check).
 
 - **PASS** means the bot completed a review covering the changes, possibly over several pushes. A verified report with no findings counts. Address or answer findings and resolve the conversations separately.
 - **BLOCKED** means evidence is missing, stale or incomplete. Check the job output. If a GitHub lookup failed, retry verification before requesting another review. If CodeRabbit is still working, wait for it. If rate-limited, wait for capacity. A size limit needs a smaller PR.
@@ -38,11 +38,13 @@ GitHub's [merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-re
 
 ## How the pilot checks coverage
 
+The [coverage job](../workflows/review-coverage.yml) reads Actions data to recover earlier reports. It runs the verifier from `main`. The setup PR uses a reviewed commit pinned in the workflow until the verifier reaches `main`. PR tests run separately with only repository contents read access. Review changes to the workflow, checkout ref and permissions before relying on its result.
+
 The check matches the CodeRabbit app's completed run with its review or walkthrough for this PR. It compares each selected file list against GitHub's diff for that exact commit range, starting at the merge base. The verifier ignores reports it cannot parse, ranges with skipped files and ranges whose file lists may be incomplete. A full review can still cover the PR when an older range is unusable. If the PR diff itself reaches GitHub's file limit, verification stops. Checking whether an older commit belongs to the target branch only requires the merge base.
 
 CodeRabbit can replace a clean review when it edits its walkthrough. The [evidence workflow](../workflows/review-evidence.yml) runs from `main` and never runs code from the PR. It saves the commit range, review time and a SHA-256 digest of the sorted file names in one GitHub Actions notice. The digest fits even when the file list would exceed the [runner's message limit](https://github.com/actions/runner/blob/v2.337.0/src/Runner.Worker/ExecutionContext.cs#L132).
 
-If a live report disappears, the verifier checks the saved evidence against the same PR and CodeRabbit run. After applying the repository's exclusions, the saved file set must match the changed files exactly. Rewriting history or changing targets still invalidates old evidence.
+If a live report disappears, the verifier checks each saved report against the same PR and CodeRabbit run. It stops reading the archive as soon as coverage is complete. An unavailable job or annotation contributes no evidence. After applying the repository's exclusions, the saved file set must match the changed files exactly. Rewriting history or changing targets still invalidates old evidence.
 
 Collection starts after this workflow reaches [the default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment). It cannot recover reports already overwritten. The verifier looks for up to 25 matching runs in the latest 1,000 successful comment workflows on `main`. If evidence is missing or expired, request a full review and rerun the check. For a paused review, use `@coderabbitai resume` first.
 
