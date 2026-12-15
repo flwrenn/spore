@@ -69,13 +69,16 @@ class GitHub:
 
     @cache
     def compare(self, base, head):
-        result = self.get(f"compare/{base}...{head}")
+        return self.get(f"compare/{base}...{head}")
+
+    def complete_comparison(self, base, head):
+        result = self.compare(base, head)
         if len(result["files"]) >= 300:
             raise ValueError("the comparison may have truncated files")
         return result
 
     def history(self, revision):
-        diff = self.compare(revision.base, revision.head)
+        diff = self.complete_comparison(revision.base, revision.head)
         commits = [item["sha"] for item in diff["commits"]]
         if len(commits) != diff["ahead_by"] or not commits or commits[-1] != revision.head:
             raise ValueError("incomplete PR history")
@@ -87,7 +90,7 @@ class GitHub:
         return self.compare(start, end)["merge_base_commit"]["sha"] == merge_base
 
     def files(self, start, end):
-        diff = self.compare(start, end)
+        diff = self.complete_comparison(start, end)
         if diff["merge_base_commit"]["sha"] != start:
             raise ValueError("review range is not ancestral")
         paths = set()
