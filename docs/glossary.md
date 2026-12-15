@@ -18,13 +18,13 @@ Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `AttemptID` and `
 
 A host is unbound until a controller saves its first [revision](#revision) through it. `hosts.Fake` starts unbound. Only an unbound host accepts an empty revision, so a standalone `Provision` call works only there. A bound host accepts `CheckHistory`, `IssuedAllocations` and `ProvisionAt` only at its latest revision. It returns `hosts.ErrOwnership` for any other revision, which rejects a different controller [history](#history) or a stale copy of the same file. Use one fake host for each controller history.
 
-`Create` binds a new file only to an unbound host that has never issued an allocation. A legacy file has no revision. The caller must pass it to `Open` with its original host, and that host must still be unbound. Before it binds, `Open` compares the file with the host's [issued allocations](#issued-allocation). Each confirmed reservation and each completed job must match an issued allocation. The host may hold one other allocation, the lost reply for the first [pending](#pending-reply) attempt. Matching records do not prove that the host is the original one. For example, a legacy file with no allocations matches any fresh host.
+`Create` binds a new file only to an unbound host that has never issued an allocation. A legacy file has no revision. The caller must pass it to `Open` with its original host, and that host must still be unbound. Before it binds, `Open` compares the file with the host's [issued allocations](#issued-allocation). Each confirmed reservation must match an issued allocation. So must each completed job, except a job cancelled before dispatch. The host may hold one other allocation, the lost reply for the first [pending](#pending-reply) attempt. Matching records do not prove that the host is the original one. For example, a legacy file with no allocations matches any fresh host.
 
 Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `Host.CheckHistory` and `Host.Provision`. [`internal/hosts/fake.go`](../internal/hosts/fake.go), `Fake.CheckHistory`. [`internal/controller/controller.go`](../internal/controller/controller.go), `Create`, `Open` and `history.bind`.
 
 ## Global block on ambiguous ownership
 
-When the controller cannot prove which attempt owns a resource, it stops all work instead of holding one slot. `Controller.inventory` returns an error in each of these cases:
+When the controller cannot prove which attempt owns a resource, it stops all work instead of holding one slot. The check covers only resources tied to a job in the history, which are resources whose label names such a job and resources in such a job's allocation. Other resources, such as an unowned disk that no job's allocation names, do not block the controller. `Controller.inventory` returns an error in each of these cases:
 
 - A waiting or completed job's attempt ID labels a present worker or workspace.
 - A worker or workspace that the host issued to a completed job is still present, whatever its label.
@@ -33,7 +33,7 @@ When the controller cannot prove which attempt owns a resource, it stops all wor
 - A pending attempt after the first one has a labeled resource or a host reply.
 - An attempt labels a resource outside its allocation, or a resource in its allocation has another label or no label.
 
-The same block applies when the host reports unavailable or stale [inventory](#inventory). After the error, `Reconcile` leaves the controller unreconciled. `Apply` and `Provision` return `ErrUnreconciled`, so no slot is released and no worker is requested. `Provision` runs the same check before each request. Resolve the discrepancy on the host, then call `Reconcile` again. Compare [quarantine](#quarantine), which holds one slot and leaves the others usable.
+The same block applies when the host reports unavailable or stale [inventory](#inventory). When the check fails in `Reconcile`, the controller stays unreconciled, and `Apply` and `Provision` return `ErrUnreconciled`. `Provision` repeats the check before each worker request. When the check fails there, `Provision` returns the error and the reservation stays pending, so `Apply` returns `ErrPending`. In both cases, no slot is released and no worker is requested. Resolve the discrepancy on the host, then call `Reconcile` again. Compare [quarantine](#quarantine), which holds one slot and leaves the others usable.
 
 Source: [`internal/controller/reconcile.go`](../internal/controller/reconcile.go), `Controller.inventory`, `inventory.check` and `conflict`. [`internal/controller/controller.go`](../internal/controller/controller.go), `Controller.Apply` and `Controller.Provision`.
 
@@ -51,7 +51,7 @@ Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `Inventory` and `
 
 ## Issued allocation
 
-An issued allocation is the host's own record of a reply to `Provision` or `ProvisionAt`. The host keeps the record after cleanup, so a retry gets the original reply. `IssuedAllocations` returns a copy of every record, and a bound host returns it only at the current revision. The controller trusts issued allocations, not owner labels, to decide that a resource belongs to an attempt. It uses them to confirm a new reply and to check the resources of a pending attempt whose reply was lost. It also uses them to check that the resources of completed jobs are gone.
+An issued allocation is the host's own record of a reply to `Provision` or `ProvisionAt`. The host keeps the record after cleanup, so a retry gets the original reply. `IssuedAllocations` returns a copy of every record, and a bound host returns it only at the current revision. The controller treats a present resource as an attempt's only when the host issued it to that attempt and its owner label names that attempt. A label alone is not enough. The controller also uses issued allocations to confirm a new reply and to check the resources of a pending attempt whose reply was lost. It also uses them to check that the resources of completed jobs are gone.
 
 Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `Host.IssuedAllocations` and `Host.ProvisionAt`. [`internal/hosts/fake.go`](../internal/hosts/fake.go), `Fake.ProvisionAt`. [`internal/controller/reconcile.go`](../internal/controller/reconcile.go), `Controller.inventory`.
 
