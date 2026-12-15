@@ -8,11 +8,11 @@ import (
 	"io"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/flwrenn/spore/internal/config"
+	"github.com/flwrenn/spore/internal/scenario"
 	"github.com/flwrenn/spore/internal/scheduler"
 )
 
@@ -66,7 +66,7 @@ func simulate(args []string, out, errOut io.Writer) error {
 	completed := 0
 	if *resume != "" {
 		for i, event := range history.Events {
-			if _, err := advance(s, history.Initial, event); err != nil {
+			if _, err := scenario.Advance(s, history.Initial, event); err != nil {
 				return fmt.Errorf("%s: saved event %d: %w", *resume, i+1, err)
 			}
 		}
@@ -89,7 +89,7 @@ func simulate(args []string, out, errOut io.Writer) error {
 		if event == "" || strings.HasPrefix(event, "#") {
 			continue
 		}
-		started, err := advance(s, history.Initial, event)
+		started, err := scenario.Advance(s, history.Initial, event)
 		if err != nil {
 			return fmt.Errorf("%s:%d: %w", input.Name(), line, err)
 		}
@@ -158,61 +158,6 @@ func verifyInventory(path string, active []scheduler.Active) error {
 		return fmt.Errorf("inventory %s: expected occupied IDs %q, found %q", path, expected, observed)
 	}
 	return nil
-}
-
-func advance(s *scheduler.State, initial config.Config, event string) ([]scheduler.Job, error) {
-	tokens := strings.Fields(event)
-	if len(tokens) == 0 || !utf8.ValidString(event) {
-		return nil, fmt.Errorf("expected a nonempty UTF-8 event")
-	}
-	if err := apply(s, initial, tokens); err != nil {
-		return nil, err
-	}
-	return s.Dispatch(), nil
-}
-
-func apply(s *scheduler.State, initial config.Config, tokens []string) error {
-	cmd, args := tokens[0], tokens[1:]
-	switch {
-	case cmd == "enqueue" && len(args) == 3:
-		return s.Enqueue(scheduler.Job{ID: args[0], Owner: args[1], Repo: args[2]})
-	case cmd == "capacity" && len(args) == 4:
-		budget := &initial.Linux.Budget
-		for i, target := range []*int{&initial.Linux.MaxJobs, &budget.VCPU, &budget.RAMGiB, &budget.WorkspaceGiB} {
-			n, err := strconv.Atoi(args[i])
-			if err != nil {
-				return fmt.Errorf("capacity requires MAX_JOBS VCPU RAM_GIB WORKSPACE_GIB as whole numbers")
-			}
-			*target = n
-		}
-		if err := initial.Validate(); err != nil {
-			return err
-		}
-		slots, _ := initial.Capacity()
-		return s.SetSlots(slots)
-	case (cmd == "online" || cmd == "offline") && len(args) == 1:
-		return s.SetOnline(args[0], cmd == "online")
-	case (cmd == "pause" || cmd == "resume") && len(args) == 0:
-		s.SetPaused(cmd == "pause")
-		return nil
-	case cmd == "cancel" && len(args) == 1:
-		return s.Cancel(args[0])
-	case cmd == "fail" && len(args) == 1:
-		return s.Fail(args[0])
-	case cmd == "finish" && len(args) == 1:
-		return s.Finish(args[0])
-	case len(args) == 2 && (args[1] == "ok" || args[1] == "failed"):
-		success := args[1] == "ok"
-		switch cmd {
-		case "boot":
-			return s.Boot(args[0], success)
-		case "export":
-			return s.Export(args[0], success)
-		case "cleanup":
-			return s.Cleanup(args[0], success)
-		}
-	}
-	return fmt.Errorf("invalid event %q (check its arguments)", strings.Join(tokens, " "))
 }
 
 func (f frame) print(out io.Writer) error {

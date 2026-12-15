@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/flwrenn/spore/internal/config"
+	"github.com/flwrenn/spore/internal/scenario"
 )
 
 type checkpoint struct {
@@ -43,24 +43,7 @@ func (c checkpoint) save(path string) error {
 	if err != nil {
 		return fmt.Errorf("save checkpoint %s: %w", path, err)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*.spore")
-	if err != nil {
-		return fmt.Errorf("save checkpoint %s: %w", path, err)
-	}
-	defer os.Remove(tmp.Name())
-	if _, err = tmp.Write(data); err == nil {
-		err = tmp.Sync()
-	}
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return fmt.Errorf("save checkpoint %s: %w", path, err)
-	}
-	if err := os.Link(tmp.Name(), path); err != nil {
-		return fmt.Errorf("publish checkpoint %s: %w", path, err)
-	}
-	return nil
+	return scenario.WriteCheckpoint(path, data, os.Link)
 }
 
 func loadCheckpoint(path string) (checkpoint, error) {

@@ -11,7 +11,7 @@ P1 through P6 are milestones. P2 and P3 can proceed independently once P1 is rea
 | ID | Depends on | Files owned | Result |
 | --- | --- | --- | --- |
 | P1 | Initial design | `capacity.example.json`, `cmd/spore/`, `internal/config/` | Offline configuration check |
-| P2 | P1 | `internal/scheduler/`, `examples/`, `internal/contracts/` | Fair scheduling and durable reservations |
+| P2 | P1 | `internal/scheduler/`, `internal/scenario/`, `internal/controller/`, `examples/`, `internal/contracts/` | Fair scheduling and durable reservations |
 | P3 | P1 | `cmd/owner-agent/`, `internal/github/`, `examples/workflows/` | One owner's registration service |
 | P4 | P2 | `internal/hosts/`, `images/linux/`, `internal/diagnostics/` | Disposable VM and verified cleanup |
 | P5 | P3, P4 | `cmd/scheduler/`, `integration/`, `docs/pilot.md` | Two owners sharing one Linux slot |
@@ -66,12 +66,26 @@ The budget is the share available for CI after the NAS, other services, diagnost
 - [x] Rotate by owner, then repository. Allow spare capacity to go to an owner with work. Replay examples for both a late arrival and a disconnected owner.
 - [x] Simulate duplicate demand, cancellation, offline owners, a two-to-one budget cut and failed cleanup.
 - [x] Save a simulation at an event boundary. Recover the queue in another process and block new work if the simulated inventory disagrees with the reservations.
-- [ ] Define the host interface against a fake VM provider. Persist owner order, reservations and worker identifiers.
+- [x] Recover offline reservations against a fake host. Restore owner and repository rotation and retain the worker and workspace IDs for each held slot.
 - [x] Simulate slot reservations through boot, running, log export and cleanup. Return a slot only after a successful cleanup event.
 - [x] Unit check. Resume the worker scenario at every event boundary and compare the continuation to the uninterrupted trace.
 - [ ] On restart, reconcile actual resources before accepting work. Quarantine ambiguous ownership. Do not retry destructive operations against unknown disks.
 - [ ] Live check. Run the scheduler against a fake VM provider with two owners. The next eligible owner gets the next free slot. Pausing and resuming loses no queued demand.
 - [ ] Performance check. Record the trunk dispatch trace against the same backlog. With two continuously ready owners, fail if either waits through more than one eligible grant to the other. Exclude active work already running before both became ready.
+
+### Restart during simulated provisioning
+
+The [offline controller](internal/controller/controller.go) uses a separate state file from the CLI's `spore-v1` checkpoints. Use one writer per file and one controller history per fake host. Each successful save gives the file a new revision. The fake remembers the latest revision and rejects a different history or a stale copy, even if both use the same job ID. You can rename the current file.
+
+`Create` needs a fake that has never issued an allocation. Cleanup removes the resources but keeps the original reply for retries. Once the fake has a controller history, it accepts provisioning requests only at the current revision.
+
+To resume an older file without a revision, call `Open` on its original, unbound fake. The controller checks confirmed allocations against the fake's records and rejects unrelated allocations before writing the first revision. Only the first pending attempt may already have a pair from a lost reply. Matching records alone cannot prove which host issued them.
+
+`Apply` saves the event and every slot it reserves before `Provision` requests any workers. `Provision` saves each worker and workspace ID before requesting the next pair.
+
+After a controller interruption, call `Open` with the same fake host and run `Provision` again. It skips confirmed reservations and retries the others with their original job IDs. The fake remembers which pair it issued for each ID. While any reply is missing, `Apply` refuses new events, including pause. A separate boot event moves the worker to running.
+
+Run `go test -v ./internal/controller -run TestRestartDuringDispatch` to interrupt each request before and after the fake creates the worker. This tests controller restart while the fake stays in memory. Cleanup still uses simulated outcomes. Verifying the host inventory before releasing a slot remains open.
 
 ## P3 · Keep repository access under each owner's control
 

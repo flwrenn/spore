@@ -2,6 +2,7 @@ package hosts
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"maps"
 )
@@ -13,8 +14,31 @@ type Fake struct {
 	Present     Inventory
 	Unavailable bool
 
-	issued map[AttemptID]Allocation
-	next   uint64
+	revision Revision
+	issued   map[AttemptID]Allocation
+	next     uint64
+}
+
+func (f *Fake) IssuedAllocations(current Revision) (map[AttemptID]Allocation, error) {
+	if err := f.CheckHistory(current, nil); err != nil {
+		return nil, err
+	}
+	return maps.Clone(f.issued), nil
+}
+
+func (f *Fake) CheckHistory(current Revision, save func(Revision) error) error {
+	if current != f.revision {
+		return ErrOwnership
+	}
+	if save == nil {
+		return nil
+	}
+	next := Revision(rand.Text())
+	if err := save(next); err != nil {
+		return err
+	}
+	f.revision = next
+	return nil
 }
 
 func (f *Fake) ready(ctx context.Context) error {
@@ -25,10 +49,17 @@ func (f *Fake) ready(ctx context.Context) error {
 }
 
 func (f *Fake) Provision(ctx context.Context, id AttemptID) (Allocation, error) {
+	return f.ProvisionAt(ctx, id, "")
+}
+
+func (f *Fake) ProvisionAt(ctx context.Context, id AttemptID, current Revision) (Allocation, error) {
+	if err := f.CheckHistory(current, nil); err != nil {
+		return Allocation{}, err
+	}
 	if err := f.ready(ctx); err != nil {
 		return Allocation{}, err
 	}
-	if !id.valid() {
+	if !id.Valid() {
 		return Allocation{}, ErrInvalidAttempt
 	}
 	if a, ok := f.issued[id]; ok {
