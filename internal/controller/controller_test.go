@@ -429,6 +429,40 @@ func TestLegacyHistoryBindsOnce(t *testing.T) {
 	}
 }
 
+func TestLegacyHistoryRejectsUnrelatedAllocations(t *testing.T) {
+	legacy, err := os.ReadFile("testdata/unbound")
+	check(t, err)
+	for _, stage := range []string{"missing", "different pair", "extra cleaned"} {
+		t.Run(stage, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state")
+			check(t, os.WriteFile(path, legacy, 0600))
+			h := new(hosts.Fake)
+			if stage == "different pair" {
+				h.Present.Workers = map[hosts.WorkerID]hosts.AttemptID{"worker-1": "other"}
+				_, err := h.Provision(t.Context(), "A1")
+				check(t, err)
+			}
+			if stage == "extra cleaned" {
+				_, err := h.Provision(t.Context(), "A1")
+				check(t, err)
+				b, err := h.Provision(t.Context(), "B1")
+				check(t, err)
+				check(t, h.Cleanup(t.Context(), b))
+			}
+			if _, err := controller.Open(path, h); !errors.Is(err, hosts.ErrOwnership) {
+				t.Fatalf("opened inconsistent legacy file: %v", err)
+			}
+			after, err := os.ReadFile(path)
+			check(t, err)
+			if !bytes.Equal(legacy, after) {
+				t.Fatal("rewrote rejected legacy file")
+			}
+			_, err = h.Provision(t.Context(), "A1")
+			check(t, err)
+		})
+	}
+}
+
 func TestCreateRefusesOverwriteAndOpenRequiresState(t *testing.T) {
 	h := new(host)
 	c, path := create(t, h)
