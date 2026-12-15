@@ -306,6 +306,49 @@ func TestHostRejectsAnotherHistory(t *testing.T) {
 	}
 }
 
+func TestCreateRefusesStandaloneAllocations(t *testing.T) {
+	cfg, err := config.Load("../../capacity.example.json")
+	check(t, err)
+	for _, stage := range []string{"live", "cleaned"} {
+		t.Run(stage, func(t *testing.T) {
+			h := new(hosts.Fake)
+			a, err := h.Provision(t.Context(), "A1")
+			check(t, err)
+			if stage == "cleaned" {
+				check(t, h.Cleanup(t.Context(), a))
+			}
+			path := filepath.Join(t.TempDir(), "state")
+			if _, err := controller.Create(path, cfg, h); !errors.Is(err, hosts.ErrOwnership) {
+				t.Errorf("created history over a standalone allocation: %v", err)
+			}
+			if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("published a new history: %v", err)
+			}
+			got, err := h.Provision(t.Context(), "A1")
+			check(t, err)
+			if got != a {
+				t.Fatalf("standalone allocation changed: %+v", got)
+			}
+		})
+	}
+}
+
+func TestBoundHostRejectsStandaloneProvision(t *testing.T) {
+	h := new(hosts.Fake)
+	c, path := create(t, h)
+	check(t, c.Apply("enqueue A1 alice web"))
+	if _, err := h.Provision(t.Context(), "A1"); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("standalone provision on a bound host: %v", err)
+	}
+	if len(h.Present.Workers)+len(h.Present.Workspaces) != 0 {
+		t.Fatal("standalone request created resources")
+	}
+	check(t, c.Provision(t.Context()))
+	if _, ok := reopen(t, path, h).Allocation("A1"); !ok {
+		t.Fatal("controller lost its reservation")
+	}
+}
+
 func TestStaleCopyCannotForkHistory(t *testing.T) {
 	h := new(host)
 	c, path := create(t, h)
