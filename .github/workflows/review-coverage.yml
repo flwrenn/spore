@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.number == 26 && '181a6406c2ae143ada227e0f59e14570d747bf47' || 'refs/heads/main' }}
+          ref: ${{ github.event.pull_request.number == 26 && '5c9e9dc4e73c70041b220debd39a3241b141824c' || 'refs/heads/main' }}
           persist-credentials: false
           sparse-checkout: .github/review
       - name: Verify the reviewed revision
