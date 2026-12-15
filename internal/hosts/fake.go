@@ -20,8 +20,8 @@ type Fake struct {
 	next     uint64
 }
 
-func (f *Fake) UnboundAllocations() (map[AttemptID]Allocation, error) {
-	if err := f.CheckHistory("", nil); err != nil {
+func (f *Fake) IssuedAllocations(current Revision) (map[AttemptID]Allocation, error) {
+	if err := f.CheckHistory(current, nil); err != nil {
 		return nil, err
 	}
 	return maps.Clone(f.issued), nil

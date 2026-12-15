@@ -51,6 +51,10 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 	if err != nil {
 		return inventory{}, err
 	}
+	issued, err := c.host.IssuedAllocations(c.saved.Revision)
+	if err != nil {
+		return inventory{}, err
+	}
 	inv := inventory{present, claims(present.Workers), claims(present.Workspaces)}
 	for _, job := range s.Waiting {
 		id := hosts.AttemptID(job.ID)
@@ -62,6 +66,11 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 		id := hosts.AttemptID(job.ID)
 		if inv.workerClaims[id]+inv.diskClaims[id] != 0 {
 			return inventory{}, fmt.Errorf("completed job %q: %w", id, hosts.ErrOwnership)
+		}
+		if a, ok := issued[id]; ok {
+			if err := inv.check(a); err != nil {
+				return inventory{}, err
+			}
 		}
 	}
 	// Provision saves each reply before the next request. Only the first
