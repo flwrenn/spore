@@ -38,6 +38,12 @@ GitHub's [merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-re
 
 ## How the pilot checks coverage
 
-The check matches the CodeRabbit app's completed run with its review or walkthrough for this PR. It compares each selected file list against GitHub's diff for that exact commit range, starting at the merge base. A range that lists skipped files cannot establish coverage. A missing earlier report, an unfamiliar bot format or a comparison at GitHub's file limit leaves coverage unconfirmed.
+The check matches the CodeRabbit app's completed run with its review or walkthrough for this PR. It compares each selected file list against GitHub's diff for that exact commit range, starting at the merge base. A range that lists skipped files cannot establish coverage. An unfamiliar bot format or a comparison at GitHub's file limit leaves coverage unconfirmed.
+
+CodeRabbit can replace a clean review when it edits its walkthrough. The [evidence workflow](../workflows/review-evidence.yml) saves the commit range, selected paths and time from the bot's comment as a GitHub Actions notice. It runs from `main` and never runs code from the PR. If a live report disappears, the verifier checks the saved evidence against the same PR, CodeRabbit run and changed files. Rewriting history or changing targets still invalidates old evidence.
+
+Collection starts after this workflow reaches [the default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment). It cannot recover reports already overwritten. The verifier looks for up to 25 matching runs in the latest 1,000 successful comment workflows on `main`. If evidence is missing or expired, request a full review and rerun the check. For a paused review, use `@coderabbitai resume` first.
+
+To confirm collection after rollout, use a ready PR that gets a clean review. Wait for the archive job to finish before pushing the next change. Once the walkthrough shows only the new change, verify locally that both changes are covered. If the archive job is still running when coverage fails, rerun the check after the job finishes.
 
 The read-only job waits up to 30 minutes. If a review finishes later, rerun the job. Before requiring the check on `main`, ensure that a PR cannot weaken the workflow or policy that checks it.
