@@ -429,6 +429,33 @@ func TestLegacyHistoryBindsOnce(t *testing.T) {
 	}
 }
 
+func TestLegacyHistoryRequiresCompletedAllocation(t *testing.T) {
+	legacy, err := os.ReadFile("testdata/pending")
+	check(t, err)
+	path := filepath.Join(t.TempDir(), "state")
+	check(t, os.WriteFile(path, legacy, 0600))
+	h := new(hosts.Fake)
+	if _, err := controller.Open(path, h); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("opened history without a record for completed A1: %v", err)
+	}
+	after, err := os.ReadFile(path)
+	check(t, err)
+	if !bytes.Equal(legacy, after) {
+		t.Fatal("rewrote rejected legacy file")
+	}
+
+	a, err := h.Provision(t.Context(), "A1")
+	check(t, err)
+	check(t, h.Cleanup(t.Context(), a))
+	b, err := h.Provision(t.Context(), "B1")
+	check(t, err)
+	c := reopen(t, path, h)
+	check(t, c.Provision(t.Context()))
+	if got, ok := c.Allocation("B1"); !ok || got != b {
+		t.Fatalf("lost B1's pending reply: %+v", got)
+	}
+}
+
 func TestLegacyHistoryRejectsUnrelatedAllocations(t *testing.T) {
 	legacy, err := os.ReadFile("testdata/unbound")
 	check(t, err)
