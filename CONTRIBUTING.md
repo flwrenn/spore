@@ -42,6 +42,8 @@ go vet ./...
 go test -count=1 ./...
 ```
 
+Write each commit subject as `type(scope): summary`, such as `fix(controller): keep a slot until its disk is gone`. Use `feat`, `fix`, `test`, `refactor`, `docs`, `ci` or `chore` for the type. Use the package or area for the scope, such as `controller`, `hosts`, `scheduler` or `cli`. For a bug fix, commit a failing test first as `test(scope): reproduce …`, then the fix that makes it pass.
+
 Push your branch to your fork and open a pull request against `flwrenn/spore` on `main`. Describe the problem, how you verified the change, and any checks you couldn't run. GitHub hosts the [CI jobs](.github/workflows/ci.yml). Keep public pull requests off private runners.
 
 Submit only work you have the right to contribute under the MIT license.
