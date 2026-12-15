@@ -1,0 +1,52 @@
+name: CodeRabbit coverage pilot
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize, edited, converted_to_draft]
+
+permissions: {}
+
+concurrency:
+  group: review-coverage-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  policy:
+    name: Test CodeRabbit coverage policy
+    if: github.event.pull_request.draft == false
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/review
+      - run: python3 -B -m unittest discover -s .github/review
+
+  coverage:
+    name: CodeRabbit coverage (pilot)
+    if: github.event.pull_request.draft == false
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.number == 26 && '5c9e9dc4e73c70041b220debd39a3241b141824c' || 'refs/heads/main' }}
+          persist-credentials: false
+          sparse-checkout: .github/review
+      - name: Verify the reviewed revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TARGET: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -o pipefail
+          python3 -B .github/review/report.py "$GITHUB_REPOSITORY" "$PR" \
+            --live-only --head "$HEAD_SHA" --target="$TARGET" --wait 1800 | tee -a "$GITHUB_STEP_SUMMARY"

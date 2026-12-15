@@ -1,0 +1,28 @@
+name: Archive CodeRabbit evidence
+run-name: CodeRabbit evidence for PR ${{ github.event.issue.number }}
+
+on:
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  archive:
+    name: Archive CodeRabbit evidence
+    if: >-
+      github.ref == 'refs/heads/main' && github.event.issue.pull_request &&
+      github.event.sender.id == 136622811 && github.event.comment.user.id == 136622811 &&
+      !contains(github.event.comment.body, '<!-- This is an auto-generated comment: review in progress by coderabbit.ai -->') &&
+      (contains(github.event.comment.body, '<!-- recent_review_start -->') ||
+       contains(github.event.comment.body, 'Review was skipped due to path filters'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/review
+      - run: python3 -B .github/review/archive.py
