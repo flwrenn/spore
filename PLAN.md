@@ -76,7 +76,7 @@ The budget is the share available for CI after the NAS, other services, diagnost
 
 ### Restart during simulated provisioning and cleanup
 
-The [offline controller](internal/controller/controller.go) uses a separate state file from the CLI's `spore-v1` checkpoints. Use one writer per file and one controller history per fake host. Each successful save gives the file a new revision. The fake remembers the latest revision and rejects a different history or a stale copy, even if both use the same job ID. You can rename the current file.
+The [controller glossary](docs/glossary.md) defines the terms in this section. The [offline controller](internal/controller/controller.go) uses a separate state file from the CLI's `spore-v1` checkpoints. Use one writer per file and one controller history per fake host. Each successful save gives the file a new revision. The fake remembers the latest revision and rejects a different history or a stale copy, even if both use the same job ID. You can rename the current file.
 
 `Create` needs a fake that has never issued an allocation. Cleanup removes the resources but keeps the original reply for retries. Once the fake has a controller history, it accepts provisioning requests only at the current revision.
 
