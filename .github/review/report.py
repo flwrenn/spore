@@ -34,7 +34,7 @@ def path_skip(run):
             and summary.partition("\n")[0] == f"Result: Skipped - {title}")
 
 
-def assess(api, revision, run, reset):
+def assess(api, revision, run, reset, *, live_only):
     if not completed(run) and not path_skip(run):
         return False, "CodeRabbit skipped, failed or did not complete this review."
 
@@ -67,7 +67,7 @@ def assess(api, revision, run, reset):
 
     reviews = []
     exclusions = set()
-    records = archived(api, partial(lookup, api.get))
+    records = () if live_only else archived(api, partial(lookup, api.get))
     for source in chain((full_candidates, remaining), ((record,) for record in records)):
         if not source:
             continue
@@ -96,12 +96,14 @@ def assess(api, revision, run, reset):
             return True, "Confirmed only the excluded root lockfile changed since the last review or PR base."
     if lookup_failed:
         return False, "A GitHub lookup failed. Retry verification before requesting another review."
+    if live_only:
+        return False, "Live review evidence is incomplete. Run the trusted local verifier to check the archive."
     if not reviews and not path_skip(run):
         return False, "No verified CodeRabbit report for this PR and commit."
     return False, "Review coverage is incomplete. Request a full CodeRabbit review on this revision."
 
 
-def report(api, expected_head=None, expected_target=None, wait=0, *, expected_target_sha=None):
+def report(api, expected_head=None, expected_target=None, wait=0, *, expected_target_sha=None, live_only=False):
     revision = api.revision()
     if revision.draft:
         return False, "Draft PR. Check again when ready."
@@ -120,7 +122,7 @@ def report(api, expected_head=None, expected_target=None, wait=0, *, expected_ta
             return False, "Missing, stale or pending CodeRabbit review on this PR head."
         time.sleep(min(20, remaining))
 
-    ok, reason = assess(api, revision, run, reset)
+    ok, reason = assess(api, revision, run, reset, live_only=live_only)
     if api.revision() != revision or api.reset_at() != reset:
         return False, "PR changed during verification. Check the latest revision."
     if ok:
@@ -135,11 +137,13 @@ def main():
     parser.add_argument("--head")
     parser.add_argument("--target")
     parser.add_argument("--target-sha", help="expected full commit ID of the target branch")
+    parser.add_argument("--live-only", action="store_true", help="verify without reading the Actions archive")
     parser.add_argument("--wait", type=int, default=0, help="seconds to allow for a review in CI")
     args = parser.parse_args()
     api = GitHub(args.repo, args.number)
     try:
-        ok, reason = report(api, args.head, args.target, args.wait, expected_target_sha=args.target_sha)
+        ok, reason = report(api, args.head, args.target, args.wait,
+                            expected_target_sha=args.target_sha, live_only=args.live_only)
     except (OSError, subprocess.SubprocessError, KeyError, ValueError):
         ok, reason = False, "Could not verify complete GitHub evidence. Check API access and comparison limits."
     print(f"{args.repo}#{args.number} {'PASS' if ok else 'BLOCKED'}: {reason}")

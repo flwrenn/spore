@@ -31,7 +31,7 @@ def coverage(merge_base, commits, reviews, files, excluded, verified_skip):
                 return "excluded"
         anchor = sha
         for review in edges[sha]:
-            required = files(sha, review.end) - excluded
+            required = files(sha, review.end)
             if required and review.covers(required):
                 reached.add(review.end)
     return "covered" if head in reached else "incomplete"

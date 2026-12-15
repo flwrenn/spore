@@ -42,7 +42,7 @@ def capture(event):
     start = digest = None
     if isinstance(record, Review):
         start = record.start
-        digest = path_digest(record.paths - EXCLUSIONS[repo])
+        digest = path_digest(record.paths)
     data = [repo, issue["number"], record.at, start, record.end, digest]
     return PREFIX + base64.b64encode(json.dumps(data, separators=(",", ":")).encode()).decode()
 
