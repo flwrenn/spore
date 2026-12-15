@@ -63,6 +63,6 @@ Run `make check` and `go test -race -count=1 ./...`. CI's Linux job runs both, t
 
 ## Review and merge
 
-Follow the [review coverage pilot](.github/review/README.md) for every ready pull request, including each layer of a stack. CodeRabbit reviews a ready pull request once. After your last push in a round, comment `@coderabbitai review` once. Before merging, [verify coverage from a trusted checkout](.github/review/README.md#verify-locally) for the current head and target, check the CI results and resolve the review conversations. Merge with a merge commit so the reviewed commits stay intact.
+Follow the [review coverage pilot](.github/review/README.md) for every ready pull request, including each layer of a stack. CodeRabbit reviews a ready pull request once. After your last push in a round, comment `@coderabbitai review` once. Never comment `@coderabbitai approve`. A merge to `main` needs CodeRabbit's approval of the latest commit. Before merging, [verify coverage from a trusted checkout](.github/review/README.md#verify-locally) for the current head and target, check the CI results and resolve the review conversations. Merge with a merge commit so the reviewed commits stay intact.
 
 Authentication, access control and destructive cleanup need a fresh security review before use.
