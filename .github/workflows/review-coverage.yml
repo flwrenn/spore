@@ -29,7 +29,6 @@ jobs:
     name: CodeRabbit coverage (pilot)
     if: github.event.pull_request.draft == false
     permissions:
-      actions: read
       contents: read
       pull-requests: read
       issues: read
@@ -39,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.number == 26 && '756469ebd48d4f456d8883b459fe68442d8b89ba' || 'refs/heads/main' }}
+          ref: ${{ github.event.pull_request.number == 26 && '181a6406c2ae143ada227e0f59e14570d747bf47' || 'refs/heads/main' }}
           persist-credentials: false
           sparse-checkout: .github/review
       - name: Verify the reviewed revision
@@ -51,4 +50,4 @@ jobs:
         run: |
           set -o pipefail
           python3 -B .github/review/report.py "$GITHUB_REPOSITORY" "$PR" \
-            --head "$HEAD_SHA" --target="$TARGET" --wait 1800 | tee -a "$GITHUB_STEP_SUMMARY"
+            --live-only --head "$HEAD_SHA" --target="$TARGET" --wait 1800 | tee -a "$GITHUB_STEP_SUMMARY"
