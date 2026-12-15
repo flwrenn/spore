@@ -261,6 +261,28 @@ func TestLaterPendingClaimBlocksDispatch(t *testing.T) {
 	}
 }
 
+func TestPendingClaimBlocksSlotRelease(t *testing.T) {
+	h := new(host)
+	c, path, a := cleaning(t, h)
+	check(t, c.Apply("capacity 2 4 8 48"))
+	check(t, h.Cleanup(t.Context(), a))
+	h.Present.Workspaces["foreign"] = "B1"
+	c = openOnly(t, path, h)
+	before := c.Snapshot()
+	if err := c.Reconcile(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("reconciled a disk for unissued B1: %v", err)
+	}
+	if got := openOnly(t, path, h).Snapshot(); !reflect.DeepEqual(got, before) {
+		t.Fatalf("released A1 before verifying B1: %+v", got)
+	}
+	delete(h.Present.Workspaces, "foreign")
+	check(t, c.Reconcile(t.Context()))
+	check(t, c.Provision(t.Context()))
+	if !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1", "A2"}) {
+		t.Fatalf("requests after recovery: %v", h.requests)
+	}
+}
+
 func TestLostReplyWithReplacementDisk(t *testing.T) {
 	h := new(host)
 	c, path := create(t, h)
@@ -271,8 +293,8 @@ func TestLostReplyWithReplacementDisk(t *testing.T) {
 	clear(h.Present.Workspaces)
 	h.Present.Workspaces["replacement"] = "A1"
 
-	c = reopen(t, path, h)
-	if err := c.Provision(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
+	c = openOnly(t, path, h)
+	if err := c.Reconcile(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
 		t.Fatalf("recovered against a different disk: %v", err)
 	}
 	c = openOnly(t, path, h)
