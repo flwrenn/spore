@@ -27,6 +27,7 @@ Keep two programs. A small owner agent runs outside the NAS on an existing, appr
 | Registration | Each owner's agent requests [one-job configurations](https://docs.github.com/en/rest/actions/self-hosted-runners#create-configuration-for-a-just-in-time-runner-for-a-repository) for selected repositories | Each agent must be reachable for new jobs. The API requires repository administration write access. |
 | Assignment | Start with polling for eligible queued jobs and a repository-specific registration | Polling adds delay and consumes API requests. A registration permits a matching job in that repository. It cannot reserve a particular GitHub job ID. |
 | Isolation | One disposable Linux VM per job, with Docker inside the guest | VM startup takes time. Reusing the NAS Docker socket would give job code control over the host. |
+| Leaked disk | During the pilot, the first quarantined slot pauses every new start until the operator inspects the host and resumes. Tell the NAS owner, with the disk to delete, and the job's owner | One flaky delete stops the whole queue. Revisit after the P4 performance check shows no extra disposable disks |
 | Portability | One host interface with a simulated implementation and a version-specific VM provider | Support the actual NAS version first. Revisit native Windows and Mac hosts only when existing machines and licenses are confirmed. |
 
 ### Configuration contract
@@ -110,6 +111,7 @@ Run `go test -v ./internal/controller` to exercise both interruptions. The fake 
 - [ ] Unit check. Simulate missing disks, stale responses, log export failure and restart during teardown. Verify the service preserves unrelated resources and quarantines unverified slots.
 - [ ] Live check. Run a failing job with a unique marker. Prove that the next worker cannot read it. Check VM inventory, disposable volumes, snapshots and backups. [TrueNAS 25.10 VM deletion](https://api.truenas.com/v25.10/api_methods_vm.delete.html) leaves disks by default. Check the installed version before using its API.
 - [ ] Performance check. Record idle managed storage and the NAS owner's normal service metric first. After repeated success, failure and cancellation, fail on any extra disposable disk, any diagnostic quota breach or any violation of the owner's service threshold.
+- [ ] Pause every new start when a slot is quarantined, as the leaked-disk design choice requires. Resume only on an explicit operator `resume` after fresh inventory shows the disk is gone.
 
 ## P5 · Test two owners on one real slot
 
@@ -117,6 +119,7 @@ Run `go test -v ./internal/controller` to exercise both interruptions. The fake 
 - [ ] Unit check. Cover overlapping job requests, rollback, disconnect and retry. A missing platform must be reported before a workflow targets it. No paid fallback.
 - [ ] Live check. Run with the developers' laptops asleep. Start an A job, queue another A job and one B job. Confirm B runs next. Disconnect A's registration service and verify B can continue. Reconnect and rerun a failed check on the [original commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs). Pin the image and dependencies for reproducibility.
 - [ ] Performance check. Compare the same NAS service metric at idle and under the same test workload. Record queue, boot, build and cleanup times separately. Keep the ceiling at one if service headroom is unproven. Fail on any extra active slot or breach of the agreed service threshold.
+- [ ] Notify the NAS owner and the job's owner when a slot is quarantined. Include the disk to delete. Keep the message free of host addresses and build output.
 
 ## P6 · Deliver a version the NAS owner can operate
 
