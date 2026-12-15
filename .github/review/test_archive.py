@@ -73,6 +73,20 @@ class ArchiveTest(unittest.TestCase):
         self.assertTrue(report(self.api, live_only=True)[0])
         self.assertFalse(any(c.args[0].startswith("actions/") for c in self.api.get.call_args_list))
 
+    def test_archive_only_requires_an_exact_match_even_when_the_live_review_passes(self):
+        self.api.reports.return_value = [CLEAN]
+        self.annotations[0]["message"] = capture(dict(EVENT, comment=CLEAN))
+        self.api.files.return_value = {"a.py"}
+        self.assertTrue(report(self.api)[0])
+        self.assertTrue(report(self.api, live_only=True)[0])
+        ok, reason = report(self.api, archive_only=True)
+        self.assertFalse(ok)
+        self.assertIn("Archived review evidence is incomplete", reason)
+
+        self.api.reports.side_effect = AssertionError("Unexpected live report lookup")
+        self.api.files.return_value.add("docs/two words.md")
+        self.assertTrue(report(self.api, archive_only=True)[0])
+
     def test_archived_mixed_review_must_include_the_lockfile(self):
         mixed = {"a.py", "docs/two words.md", "pnpm-lock.yaml"}
         self.api.files.side_effect = lambda a, b: mixed if b == MIDDLE else {"a.py"}

@@ -51,6 +51,16 @@ class ReportTest(unittest.TestCase):
                 self.api.get.return_value = [{"check_runs": [{**RUN, **change}]}]
                 self.assertFalse(report(self.api)[0])
 
+    def test_incomplete_review_stays_blocked_even_if_the_check_is_green(self):
+        output = {
+            "title": "Finished",
+            "summary": "Result: Success - Review completed with incomplete coverage\n",
+        }
+        self.api.get.return_value = [{"check_runs": [dict(RUN, output=output)]}]
+        ok, reason = report(self.api)
+        self.assertFalse(ok)
+        self.assertIn("incomplete coverage", reason)
+
     def test_even_a_lockfile_only_change_needs_a_path_skip(self):
         self.api.files.return_value = {"pnpm-lock.yaml"}
         self.api.reports.return_value = []
