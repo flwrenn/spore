@@ -46,13 +46,18 @@ var (
 
 // A Host refuses changes when it cannot verify its inventory.
 type Host interface {
+	// UnboundAllocations returns a detached copy of all replies issued before
+	// binding, including cleaned attempts. A bound host returns ErrOwnership.
+	UnboundAllocations() (map[AttemptID]Allocation, error)
 	// CheckHistory compares the controller's revision with the host's local
 	// record, even when inventory is unavailable. Only an unbound host accepts
 	// an empty revision. If save is supplied, advance only after it succeeds.
 	CheckHistory(current Revision, save func(next Revision) error) error
-	// Provision returns the original allocation on retry without recreating
-	// missing resources. Check Inventory to see which ones still exist.
+	// Provision is for standalone requests on an unbound host.
 	Provision(context.Context, AttemptID) (Allocation, error)
+	// ProvisionAt requires the current revision, even on retry. It returns the
+	// original allocation on retry without recreating missing resources.
+	ProvisionAt(context.Context, AttemptID, Revision) (Allocation, error)
 	Inventory(context.Context) (Inventory, error)
 	// Cleanup verifies the allocation and both owners before removing either
 	// resource. Repeating cleanup for the same allocation is safe.

@@ -22,12 +22,12 @@ type host struct {
 	after    func(*hosts.Allocation)
 }
 
-func (h *host) Provision(ctx context.Context, id hosts.AttemptID) (hosts.Allocation, error) {
+func (h *host) ProvisionAt(ctx context.Context, id hosts.AttemptID, revision hosts.Revision) (hosts.Allocation, error) {
 	h.requests = append(h.requests, id)
 	if h.before != nil {
 		h.before(id)
 	}
-	a, err := h.Fake.Provision(ctx, id)
+	a, err := h.Fake.ProvisionAt(ctx, id, revision)
 	if err == nil && h.after != nil {
 		h.after(&a)
 	}

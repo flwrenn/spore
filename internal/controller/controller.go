@@ -44,7 +44,7 @@ func Create(path string, initial config.Config, host hosts.Host) (*Controller, e
 	if _, err := os.Lstat(path); err == nil {
 		return nil, &os.PathError{Op: "create", Path: path, Err: os.ErrExist}
 	}
-	if err := h.save(host, path, os.Link); err != nil {
+	if err := h.bind(host, s.Snapshot(), path, os.Link); err != nil {
 		return nil, err
 	}
 	return &Controller{path, host, h, s}, nil
@@ -61,11 +61,11 @@ func Open(path string, host hosts.Host) (*Controller, error) {
 	if err != nil {
 		return nil, err
 	}
-	active := s.Snapshot().Active
-	if len(h.Reservations) != len(active) {
+	snapshot := s.Snapshot()
+	if len(h.Reservations) != len(snapshot.Active) {
 		return nil, errors.New("reservations disagree with replay")
 	}
-	for _, job := range active {
+	for _, job := range snapshot.Active {
 		id := hosts.AttemptID(job.ID)
 		a, ok := h.Reservations[id]
 		if !ok || (a == nil && job.Phase != "booting") || (a != nil && !h.validAllocation(id, *a)) {
@@ -73,7 +73,7 @@ func Open(path string, host hosts.Host) (*Controller, error) {
 		}
 	}
 	if h.Revision == "" {
-		err = h.save(host, path, os.Rename)
+		err = h.bind(host, snapshot, path, os.Rename)
 	} else {
 		err = host.CheckHistory(h.Revision, nil)
 	}
@@ -81,6 +81,39 @@ func Open(path string, host hosts.Host) (*Controller, error) {
 		return nil, err
 	}
 	return &Controller{path, host, h, s}, nil
+}
+
+func (h *history) bind(host hosts.Host, snapshot scheduler.Snapshot, path string, publish func(string, string) error) error {
+	issued, err := host.UnboundAllocations()
+	if err != nil {
+		return err
+	}
+	for id, a := range h.Reservations {
+		if a == nil {
+			continue
+		}
+		if issued[id] != *a {
+			return hosts.ErrOwnership
+		}
+		delete(issued, id)
+	}
+	// Provision saves each reply before asking for the next one.
+	for _, job := range snapshot.Active {
+		id := hosts.AttemptID(job.ID)
+		if h.Reservations[id] == nil {
+			delete(issued, id)
+			break
+		}
+	}
+	for _, job := range snapshot.Completed {
+		if job.Diagnostics != "skipped" {
+			delete(issued, hosts.AttemptID(job.ID))
+		}
+	}
+	if len(issued) != 0 {
+		return hosts.ErrOwnership
+	}
+	return h.save(host, path, publish)
 }
 
 func (c *Controller) Snapshot() scheduler.Snapshot {
@@ -132,7 +165,7 @@ func (c *Controller) Provision(ctx context.Context) error {
 		if c.saved.Reservations[id] != nil {
 			continue
 		}
-		a, err := c.host.Provision(ctx, id)
+		a, err := c.host.ProvisionAt(ctx, id, c.saved.Revision)
 		if err != nil {
 			return fmt.Errorf("provision %q: %w", id, err)
 		}
