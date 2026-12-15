@@ -3,6 +3,9 @@
 from collections import defaultdict
 
 
+EXCLUSIONS = {"flwrenn/rally": {"pnpm-lock.yaml"}, "flwrenn/spore": set()}
+
+
 def coverage(merge_base, commits, reviews, files, excluded, verified_skip):
     chain = [merge_base, *commits]
     rank = {sha: i for i, sha in enumerate(chain)}
@@ -29,6 +32,6 @@ def coverage(merge_base, commits, reviews, files, excluded, verified_skip):
         anchor = sha
         for review in edges[sha]:
             required = files(sha, review.end) - excluded
-            if required and required <= review.paths:
+            if required and review.covers(required):
                 reached.add(review.end)
     return "covered" if head in reached else "incomplete"

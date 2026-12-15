@@ -8,12 +8,9 @@ from dataclasses import replace
 from functools import cache
 
 from archive import archived
-from coverage_policy import coverage
+from coverage_policy import EXCLUSIONS, coverage
 from evidence import LockSkip, parse_evidence
 from github_data import GitHub
-
-
-EXCLUSIONS = {"flwrenn/rally": {"pnpm-lock.yaml"}, "flwrenn/spore": set()}
 
 
 def latest_run(api, sha, reset):

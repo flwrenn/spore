@@ -40,7 +40,9 @@ GitHub's [merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-re
 
 The check matches the CodeRabbit app's completed run with its review or walkthrough for this PR. It compares each selected file list against GitHub's diff for that exact commit range, starting at the merge base. A range that lists skipped files cannot establish coverage. An unfamiliar bot format or a comparison at GitHub's file limit leaves coverage unconfirmed.
 
-CodeRabbit can replace a clean review when it edits its walkthrough. The [evidence workflow](../workflows/review-evidence.yml) saves the commit range, selected paths and time from the bot's comment as a GitHub Actions notice. It runs from `main` and never runs code from the PR. If a live report disappears, the verifier checks the saved evidence against the same PR, CodeRabbit run and changed files. Rewriting history or changing targets still invalidates old evidence.
+CodeRabbit can replace a clean review when it edits its walkthrough. The [evidence workflow](../workflows/review-evidence.yml) runs from `main` and never runs code from the PR. It saves the commit range, review time and a SHA-256 digest of the sorted file names in one GitHub Actions notice. The digest fits even when the file list would exceed the [runner's message limit](https://github.com/actions/runner/blob/v2.337.0/src/Runner.Worker/ExecutionContext.cs#L132).
+
+If a live report disappears, the verifier checks the saved evidence against the same PR and CodeRabbit run. After applying the repository's exclusions, the saved file set must match the changed files exactly. Rewriting history or changing targets still invalidates old evidence.
 
 Collection starts after this workflow reaches [the default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment). It cannot recover reports already overwritten. The verifier looks for up to 25 matching runs in the latest 1,000 successful comment workflows on `main`. If evidence is missing or expired, request a full review and rerun the check. For a paused review, use `@coderabbitai resume` first.
 

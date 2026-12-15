@@ -13,6 +13,9 @@ class Review:
     paths: frozenset[str]
     at: str
 
+    def covers(self, required):
+        return required <= self.paths
+
 
 @dataclass(frozen=True)
 class LockSkip:

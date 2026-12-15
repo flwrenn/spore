@@ -1,12 +1,13 @@
-"""Preserve verified walkthroughs as notices on the default branch's comment workflow."""
-
 import base64
+import hashlib
 import json
 import os
 import re
+from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
 
+from coverage_policy import EXCLUSIONS
 from evidence import LockSkip, Review, is_bot, parse_evidence, valid_time
 
 
@@ -14,17 +15,35 @@ PREFIX = "CodeRabbit-v1 "
 WORKFLOW = ".github/workflows/review-evidence.yml"
 
 
+def path_digest(paths):
+    return hashlib.sha256(json.dumps(sorted(paths), separators=(",", ":")).encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class ArchivedReview:
+    start: str
+    end: str
+    digest: str
+    at: str
+
+    def covers(self, required):
+        return self.digest == path_digest(required)
+
+
 def capture(event):
     issue, comment = event["issue"], event["comment"]
     repo = event["repository"]["full_name"]
-    if (event["action"] not in ("created", "edited") or not issue.get("pull_request")
+    if (repo not in EXCLUSIONS or event["action"] not in ("created", "edited") or not issue.get("pull_request")
             or not is_bot(event.get("sender")) or "commit_id" in comment):
         return None
     record = parse_evidence(comment, repo)
     if not record:
         return None
-    start, paths = (record.start, sorted(record.paths)) if isinstance(record, Review) else (None, [])
-    data = [repo, issue["number"], record.at, start, record.end, paths]
+    start = digest = None
+    if isinstance(record, Review):
+        start = record.start
+        digest = path_digest(record.paths - EXCLUSIONS[repo])
+    data = [repo, issue["number"], record.at, start, record.end, digest]
     return PREFIX + base64.b64encode(json.dumps(data, separators=(",", ":")).encode()).decode()
 
 
@@ -35,17 +54,16 @@ def decode(message, api):
         return None
     if not isinstance(data, list) or len(data) != 6:
         return None
-    repo, number, at, start, end, paths = data
+    repo, number, at, start, end, digest = data
     if (repo != api.repo or type(number) is not int or number != api.number
             or not valid_time(at) or not isinstance(end, str) or not re.fullmatch("[0-9a-f]{40}", end)):
         return None
-    if start is None and paths == [] and repo == "flwrenn/rally":
+    if start is None and digest is None and repo == "flwrenn/rally":
         return LockSkip(end, at)
     if (not isinstance(start, str) or not re.fullmatch("[0-9a-f]{40}", start) or start == end
-            or not isinstance(paths, list) or not paths
-            or not all(isinstance(path, str) and path for path in paths) or len(set(paths)) != len(paths)):
+            or not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)):
         return None
-    return Review(start, end, frozenset(paths), at)
+    return ArchivedReview(start, end, digest, at)
 
 
 def matching_runs(api):
