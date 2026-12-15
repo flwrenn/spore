@@ -1,6 +1,6 @@
 # Controller glossary
 
-These are the terms that `internal/controller` and `internal/hosts` use for reservations, restarts and cleanup. Each entry names the file and the symbol that define the term. [Restart during simulated provisioning and cleanup](../PLAN.md#restart-during-simulated-provisioning-and-cleanup) in the delivery plan shows how the pieces work together. If an entry disagrees with the code, the code is right. Fix the entry in the same pull request.
+These are the terms that `internal/controller` and `internal/hosts` use for reservations, restarts and cleanup. Each entry names the file and the symbol that define the term. [Restart during simulated provisioning and cleanup](../PLAN.md#restart-during-simulated-provisioning-and-cleanup) in the delivery plan shows how the pieces work together.
 
 ## Allocation
 
@@ -18,7 +18,7 @@ Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `AttemptID` and `
 
 A host is unbound until a controller saves its first [revision](#revision) through it. `hosts.Fake` starts unbound. Only an unbound host accepts an empty revision, so a standalone `Provision` call works only there. A bound host accepts `CheckHistory`, `IssuedAllocations` and `ProvisionAt` only at its latest revision. It returns `hosts.ErrOwnership` for any other revision, which rejects a different controller [history](#history) or a stale copy of the same file. Use one fake host for each controller history.
 
-`Create` binds a new file only to an unbound host that has never issued an allocation. A legacy file has no revision. The caller must pass it to `Open` with its original host, and that host must still be unbound. Before it binds, `Open` compares the file with the host's [issued allocations](#issued-allocation). Each confirmed reservation must match an issued allocation. So must each completed job, except a job cancelled before dispatch. The host may hold one other allocation, the lost reply for the first [pending](#pending-reply) attempt. Matching records do not prove that the host is the original one. For example, a legacy file with no allocations matches any fresh host.
+`Create` binds a new file only to an unbound host that has never issued an allocation. A legacy file has no revision. The caller must pass it to `Open` with its original host, and that host must still be unbound. Before it binds, `Open` compares the file with the host's [issued allocations](#issued-allocation). Each confirmed reservation must match an issued allocation. Each completed job, except a job cancelled before dispatch, must have one. The host may hold one other allocation, the lost reply for the first [pending](#pending-reply) attempt. Matching records do not prove that the host is the original one. For example, a legacy file with no allocations matches any fresh host.
 
 Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `Host.CheckHistory` and `Host.Provision`. [`internal/hosts/fake.go`](../internal/hosts/fake.go), `Fake.CheckHistory`. [`internal/controller/controller.go`](../internal/controller/controller.go), `Create`, `Open` and `history.bind`.
 
@@ -33,7 +33,7 @@ When the controller cannot prove which attempt owns a resource, it stops all wor
 - A pending attempt after the first one has a labeled resource or a host reply.
 - An attempt labels a resource outside its allocation, or a resource in its allocation has another label or no label.
 
-The same block applies when the host reports unavailable or stale [inventory](#inventory). When the check fails in `Reconcile`, the controller stays unreconciled, and `Apply` and `Provision` return `ErrUnreconciled`. `Provision` repeats the check before each worker request. When the check fails there, `Provision` returns the error and the reservation stays pending, so `Apply` returns `ErrPending`. In both cases, the controller releases no slot and requests no further worker until the check passes. Resolve the discrepancy on the host, then call `Reconcile` again. Compare [quarantine](#quarantine), which holds one slot and leaves the others usable.
+The same block applies when the host reports unavailable or stale [inventory](#inventory). When the check fails in `Reconcile`, the controller stays unreconciled, and `Apply` and `Provision` return `ErrUnreconciled`. `Provision` repeats the check before each worker request. When the check fails there, `Provision` returns the error and the reservation stays pending, so `Apply` returns `ErrPending`. In both cases, the controller releases no slot and requests no further worker until the check passes. Resolve the discrepancy on the host, then retry the call that failed. Compare [quarantine](#quarantine), which holds one slot and leaves the others usable.
 
 Source: [`internal/controller/reconcile.go`](../internal/controller/reconcile.go), `Controller.inventory`, `inventory.check` and `conflict`. [`internal/controller/controller.go`](../internal/controller/controller.go), `Controller.Apply` and `Controller.Provision`.
 
@@ -68,7 +68,7 @@ Source: [`internal/scheduler/scheduler.go`](../internal/scheduler/scheduler.go),
 
 ## Pending reply
 
-A reservation has a pending reply when the controller has reserved the slot but has not saved the host's allocation. The history stores the allocation as `null`. Only a job in the `booting` phase can have a pending reply. `Apply` returns `ErrPending` while any reply is pending, even for `pause`. `Provision` requests pending reservations in dispatch order and saves each reply before the next request. After an interruption, only the first pending attempt can already have a worker or workspace from a lost reply. A resource or reply for a later pending attempt causes the [global block](#global-block-on-ambiguous-ownership). A reservation with a saved allocation is confirmed.
+A reservation has a pending reply when the controller has reserved the slot but has not saved the host's allocation. The history stores the allocation as `null`. Only a job in the `booting` phase can have a pending reply. Once the controller is reconciled, `Apply` returns `ErrPending` while any reply is pending, even for `pause`. `Provision` requests pending reservations in dispatch order and saves each reply before the next request. After an interruption, only the first pending attempt can already have a worker or workspace from a lost reply. A resource or reply for a later pending attempt causes the [global block](#global-block-on-ambiguous-ownership). A reservation with a saved allocation is confirmed.
 
 Source: [`internal/controller/controller.go`](../internal/controller/controller.go), `history.Reservations`, `Open`, `Controller.Apply` and `Controller.Provision`. [`internal/controller/reconcile.go`](../internal/controller/reconcile.go), `Controller.inventory`.
 
@@ -98,6 +98,6 @@ Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `Revision` and `H
 
 ## Slot
 
-A slot is capacity for one job at a time. `config.Config.Capacity` computes the number of slots from the budget, the per-job cost and the job ceiling, as the [configuration contract](../PLAN.md#configuration-contract) describes. The scheduler starts a waiting job only while it is not paused and fewer jobs are active than there are slots. Each active job holds its slot from dispatch until a successful cleanup, through the `booting`, `running`, `exporting`, `cleaning` and `quarantined` phases. Lowering the slot count stops new starts but does not release held slots.
+A slot is capacity for one job at a time. `config.Config.Capacity` computes the number of slots from the budget, the per-job cost and the job ceiling, as the [configuration contract](../PLAN.md#configuration-contract) describes. The scheduler starts a waiting job only while it is not paused and fewer jobs are active than there are slots. Each active job holds its slot from dispatch until a successful cleanup, through the `booting`, `running`, `exporting`, `cleaning` and `quarantined` phases. Lowering the slot count releases no held slot.
 
 Source: [`internal/config/config.go`](../internal/config/config.go), `Config.Capacity`. [`internal/scheduler/scheduler.go`](../internal/scheduler/scheduler.go), `State.Dispatch` and `State.Cleanup`.
