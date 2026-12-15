@@ -9,7 +9,7 @@ from functools import cache
 
 from archive import archived
 from coverage_policy import EXCLUSIONS, coverage
-from evidence import LockSkip, parse_evidence
+from evidence import LockSkip, Review, parse_evidence
 from github_data import GitHub, UnverifiableRange
 
 
@@ -40,25 +40,39 @@ def assess(api, revision, run, reset):
     merge_base, commits = api.history(revision)
     on_branch = set(commits)
     excluded = EXCLUSIONS[api.repo]
+    lookup_failed = False
 
     @cache
-    def check(sha):
-        return run if sha == revision.head else latest_run(api, sha, reset)
+    def lookup(fetch, *args):
+        nonlocal lookup_failed
+        try:
+            return fetch(*args)
+        except UnverifiableRange:
+            return None
+        except (OSError, subprocess.SubprocessError):
+            lookup_failed = True
+            return None
 
     def verified_files(start, end):
-        try:
-            return api.files(start, end)
-        except UnverifiableRange:
-            return set()
+        return lookup(api.files, start, end) or set()
+
+    full_candidates, remaining = [], []
+    for record in api.reports():
+        review = parse_evidence(record, api.repo)
+        if isinstance(review, Review) and review.end == revision.head and review.start not in on_branch:
+            full_candidates.append(review)
+        elif review:
+            remaining.append(review)
 
     reviews = []
     exclusions = set()
-    live = (parse_evidence(record, api.repo) for record in api.reports())
-    for source in (live, archived(api)):
+    for source in (full_candidates, remaining, archived(api)):
+        if not source:
+            continue
         for review in source:
-            if not review or review.at <= reset or review.end not in on_branch:
+            if review.at <= reset or review.end not in on_branch:
                 continue
-            result = check(review.end)
+            result = run if review.end == revision.head else lookup(latest_run, api, review.end, reset)
             if (not result or not result["completed_at"]
                     or not result["started_at"] <= review.at <= result["completed_at"]):
                 continue
@@ -69,7 +83,7 @@ def assess(api, revision, run, reset):
             if not completed(result):
                 continue
             if review.start != merge_base and review.start not in on_branch:
-                if not api.is_target_range(review.start, review.end, revision.base, merge_base):
+                if not lookup(api.is_target_range, review.start, review.end, revision.base, merge_base):
                     continue
                 review = replace(review, start=merge_base)
             reviews.append(review)
@@ -78,6 +92,8 @@ def assess(api, revision, run, reset):
             return True, "Confirmed CodeRabbit coverage through this commit."
         if verdict == "excluded" and path_skip(run):
             return True, "Confirmed only the excluded root lockfile changed since the last review or PR base."
+    if lookup_failed:
+        return False, "A GitHub lookup failed. Retry verification before requesting another review."
     if not reviews and not path_skip(run):
         return False, "No verified CodeRabbit report for this PR and commit."
     return False, "Review coverage is incomplete. Request a full CodeRabbit review on this revision."
