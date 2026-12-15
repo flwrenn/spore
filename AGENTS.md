@@ -28,9 +28,9 @@ Imports point one way. `internal/scheduler`, `internal/config` and `internal/hos
 
 ## Judgment calls
 
-- Work on one milestone at a time. File an issue for anything that belongs to a later one.
-- When ownership or inventory is uncertain, fail closed. Hold the slot, block new starts and leave the resource alone. Release a slot only after fresh inventory shows that both the worker and its disk are gone.
-- When a document and the code disagree, believe the code and fix the document in the same pull request.
+- Keep each pull request within one milestone. File an issue for anything that belongs to a later one.
+- In the controller, fail closed when ownership or inventory is uncertain. Hold the slot, block new starts and leave the resource alone. Release a slot only after fresh inventory shows that both the worker and its disk are gone. The CLI simulator is exempt: it treats a `cleanup … ok` event as that evidence.
+- When a document that describes current behavior disagrees with the code, believe the code and fix the document in the same pull request. When code breaks a design choice or the fail-closed rule above, the code is the bug.
 - A choice in `PLAN.md#design-choices` is settled. Reopen it only with new evidence, such as a failed test against the fake host or a host API that behaves differently.
 
 ## Working together
@@ -50,7 +50,7 @@ Imports point one way. `internal/scheduler`, `internal/config` and `internal/hos
 
 ## Never
 
-- Never point Spore's Go code or tests at a real NAS, VM provider or the GitHub API. Use `hosts.Fake` and synthetic data until the owner approves a live check. The read-only review verifier in `.github/review/` is the one tool that calls the GitHub API.
+- Never point Spore's Go code or tests at a real NAS, VM provider or the GitHub API. Use `hosts.Fake` and synthetic data until the owner approves a live check. Only the read-only review scripts in `.github/review/` call the GitHub API.
 - Never commit credentials, host addresses, private repository names or raw build logs. Keep examples fictional.
 - Never run a public pull request's jobs on a self-hosted runner. Use GitHub-hosted runners.
 - Never let reconciliation delete a resource. Cleanup removes only the worker and disk recorded for that attempt.
