@@ -138,11 +138,13 @@ class ReportTest(unittest.TestCase):
         self.assertFalse(report(self.api)[0])
 
     def test_historical_lookup_failures_discard_only_the_affected_review(self):
-        previous, target = "e" * 40, "c" * 40
-        self.api.history.return_value = START, [previous, END]
+        previous, later, target = "e" * 40, "f" * 40, "c" * 40
+        self.api.history.return_value = START, [previous, later, END]
         old = dict(FORMAL, commit_id=previous,
                    body=FORMAL["body"].replace(START, target).replace(END, previous))
         incremental = dict(CLEAN, body=CLEAN["body"].replace(START, previous))
+        through_later = dict(FORMAL, commit_id=later, body=FORMAL["body"].replace(END, later))
+        after_later = dict(CLEAN, body=CLEAN["body"].replace(START, later))
 
         def runs(sha):
             if failure == "check" and sha == previous:
@@ -163,6 +165,8 @@ class ReportTest(unittest.TestCase):
                 for records in ([old, CLEAN], [CLEAN, old]):
                     self.api.reports.return_value = records
                     self.assertTrue(report(self.api)[0])
+                self.api.reports.return_value = [old, through_later, after_later]
+                self.assertTrue(report(self.api)[0])
                 self.api.reports.return_value = [old, incremental]
                 ok, reason = report(self.api)
                 self.assertFalse(ok)
