@@ -2,20 +2,20 @@
 
 Build a Linux pilot that accepts selected GitHub repositories, gives each clean VM at most one job, and frees its resources after verified cleanup. Each owner controls registration. The NAS owner controls capacity. The developer’s Mac can stay off.
 
-**Status** · The [offline CLI](docs/spore.md) validates configuration, simulates workers from boot through diagnostics and cleanup, and resumes saved queues against a supplied inventory. The remaining work includes VM provisioning, real diagnostic storage, crash recovery on a host, GitHub registration and deployment.
+**Status** · The [offline CLI](docs/spore.md) validates configuration, simulates workers from boot through diagnostics and cleanup, and resumes saved queues against a supplied inventory. The [offline controller](internal/controller/controller.go) reserves slots on a fake host, recovers after an interruption and holds a slot until the fake host confirms that its worker and disk are gone. The remaining work includes a real VM provider, diagnostic storage, recovery after host power loss, GitHub registration and deployment.
 
 ## Delivery order
 
-P1 through P6 are milestones. P2 and P3 can proceed independently once P1 is ready. P4 depends on P2. P5 joins P3 and P4. P6 packages the result. Ask the operator to review changes to their workflow. Obtain a fresh security review of authentication, access control and destructive cleanup before use.
+P1 through P6 are phases. The table links each phase to its [GitHub milestone](https://github.com/flwrenn/spore/milestones), which lists the open issues. The [v0.2](https://github.com/flwrenn/spore/milestone/2) milestone tracks contributor setup outside the phases. P2 and P3 can proceed independently once P1 is ready. P4 depends on P2. P5 joins P3 and P4. P6 packages the result. Ask the operator to review changes to their workflow. Obtain a fresh security review of authentication, access control and destructive cleanup before use.
 
-| ID | Depends on | Files owned | Result |
-| --- | --- | --- | --- |
-| P1 | Initial design | `capacity.example.json`, `cmd/spore/`, `internal/config/` | Offline configuration check |
-| P2 | P1 | `internal/scheduler/`, `internal/scenario/`, `internal/controller/`, `examples/`, `internal/contracts/` | Fair scheduling and durable reservations |
-| P3 | P1 | `cmd/owner-agent/`, `internal/github/`, `examples/workflows/` | One owner's registration service |
-| P4 | P2 | `internal/hosts/`, `images/linux/`, `internal/diagnostics/` | Disposable VM and verified cleanup |
-| P5 | P3, P4 | `cmd/scheduler/`, `integration/`, `docs/pilot.md` | Two owners sharing one Linux slot |
-| P6 | P5 | `deploy/`, `docs/operations.md`, `docs/releases.md`, `docs/evidence/` | Installable release, recovery drill and portfolio report |
+| ID | Depends on | Files owned | Result | Milestone |
+| --- | --- | --- | --- | --- |
+| P1 | Initial design | `capacity.example.json`, `cmd/spore/`, `internal/config/` | Offline configuration check | [v0.1](https://github.com/flwrenn/spore/milestone/1) |
+| P2 | P1 | `internal/scheduler/`, `internal/scenario/`, `internal/controller/`, `internal/hosts/` (interface and fake host), `examples/` | Fair scheduling and durable reservations | [v0.1](https://github.com/flwrenn/spore/milestone/1), [v0.3](https://github.com/flwrenn/spore/milestone/3) |
+| P3 | P1 | `cmd/owner-agent/`, `internal/github/`, `examples/workflows/` | One owner's registration service | [v0.4](https://github.com/flwrenn/spore/milestone/4) |
+| P4 | P2 | VM provider in `internal/hosts/`, `images/linux/`, `internal/diagnostics/` | Disposable VM and verified cleanup | [v0.5](https://github.com/flwrenn/spore/milestone/5) |
+| P5 | P3, P4 | `cmd/scheduler/`, `integration/`, `docs/pilot.md` | Two owners sharing one Linux slot | [v0.6](https://github.com/flwrenn/spore/milestone/6) |
+| P6 | P5 | `deploy/`, `docs/operations.md`, `docs/releases.md`, `docs/evidence/` | Installable release, recovery drill and portfolio report | [v1.0](https://github.com/flwrenn/spore/milestone/7) |
 
 ## Design choices
 
@@ -70,7 +70,7 @@ The budget is the share available for CI after the NAS, other services, diagnost
 - [x] Simulate slot reservations through boot, running, log export and cleanup. Return a slot only after a successful cleanup event.
 - [x] Unit check. Resume the worker scenario at every event boundary and compare the continuation to the uninterrupted trace.
 - [x] Reconcile a fake host after restart. Hold the slot while either the worker or its workspace remains. Verify that B1 starts once ahead of A2.
-- [ ] On restart, reconcile actual resources before accepting work. Quarantine ambiguous ownership. Do not retry destructive operations against unknown disks.
+- [x] On restart, reconcile the fake host's inventory before accepting work. Quarantine ambiguous ownership. Do not retry destructive operations against unknown disks. P4 repeats this check on the real host.
 - [ ] Live check. Run the scheduler against a fake VM provider with two owners. The next eligible owner gets the next free slot. Pausing and resuming loses no queued demand.
 - [ ] Performance check. Record the trunk dispatch trace against the same backlog. With two continuously ready owners, fail if either waits through more than one eligible grant to the other. Exclude active work already running before both became ready.
 
