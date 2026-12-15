@@ -43,14 +43,14 @@ Imports point one way. `internal/scheduler`, `internal/config` and `internal/hos
 
 - Adding a Go module dependency. Spore uses only the standard library, so say why first.
 - Changing scheduling policy, a capacity rule or a design choice in `PLAN.md`. Describe the use case in the issue first.
-- Changing how the NAS operator installs, pauses or recovers Spore. The operator also reviews that change.
+- Changing anything the NAS operator does, such as updating the capacity budget, installing, pausing or recovering Spore. The operator also reviews that change.
 - Changing branch rules, CI jobs, `.coderabbit.yaml` or the review verifier in `.github/review/`.
 - Rewriting history on a pull request under review, or retargeting it. Either change invalidates the CodeRabbit evidence.
 - Merging. An agent merges only with explicit permission from the owner.
 
 ## Never
 
-- Never connect code or tests to a real NAS, VM provider or the GitHub API. Use `hosts.Fake` and synthetic data until the owner approves a live check.
+- Never point Spore's Go code or tests at a real NAS, VM provider or the GitHub API. Use `hosts.Fake` and synthetic data until the owner approves a live check. The read-only review verifier in `.github/review/` is the one tool that calls the GitHub API.
 - Never commit credentials, host addresses, private repository names or raw build logs. Keep examples fictional.
 - Never run a public pull request's jobs on a self-hosted runner. Use GitHub-hosted runners.
 - Never let reconciliation delete a resource. Cleanup removes only the worker and disk recorded for that attempt.

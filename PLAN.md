@@ -70,7 +70,7 @@ The budget is the share available for CI after the NAS, other services, diagnost
 - [x] Simulate slot reservations through boot, running, log export and cleanup. Return a slot only after a successful cleanup event.
 - [x] Unit check. Resume the worker scenario at every event boundary and compare the continuation to the uninterrupted trace.
 - [x] Reconcile a fake host after restart. Hold the slot while either the worker or its workspace remains. Verify that B1 starts once ahead of A2.
-- [x] On restart, reconcile the fake host's inventory before accepting work. Quarantine ambiguous ownership. Do not retry destructive operations against unknown disks. P4 repeats this check on the real host.
+- [x] On restart, reconcile the fake host's inventory before accepting work. Block every new start while ownership is ambiguous or the inventory is stale. Do not retry destructive operations against unknown disks. P4 repeats this check on the real host.
 - [ ] Live check. Run the scheduler against a fake VM provider with two owners. The next eligible owner gets the next free slot. Pausing and resuming loses no queued demand.
 - [ ] Performance check. Record the trunk dispatch trace against the same backlog. With two continuously ready owners, fail if either waits through more than one eligible grant to the other. Exclude active work already running before both became ready.
 
