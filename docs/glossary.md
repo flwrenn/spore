@@ -53,7 +53,7 @@ Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `Inventory` and `
 
 An issued allocation is the host's own record of a reply to `Provision` or `ProvisionAt`. The host keeps the record after cleanup, so a retry gets the original reply. `IssuedAllocations` returns a copy of every record, and a bound host returns it only at the current revision. The controller treats a present resource as an attempt's only when the host issued it to that attempt and its owner label names that attempt. A label alone is not enough. The controller also uses issued allocations to confirm a new reply and to check the resources of a pending attempt whose reply was lost. It also uses them to check that the resources of completed jobs are gone.
 
-Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `Host.IssuedAllocations` and `Host.ProvisionAt`. [`internal/hosts/fake.go`](../internal/hosts/fake.go), `Fake.ProvisionAt`. [`internal/controller/reconcile.go`](../internal/controller/reconcile.go), `Controller.inventory`.
+Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `Host.IssuedAllocations` and `Host.ProvisionAt`. [`internal/hosts/fake.go`](../internal/hosts/fake.go), `Fake.IssuedAllocations` and `Fake.ProvisionAt`. [`internal/controller/controller.go`](../internal/controller/controller.go), `Controller.Provision`. [`internal/controller/reconcile.go`](../internal/controller/reconcile.go), `Controller.inventory`.
 
 ## Owner
 
