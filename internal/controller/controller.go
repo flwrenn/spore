@@ -200,6 +200,13 @@ func (c *Controller) Provision(ctx context.Context) error {
 		if err := inv.check(a); err != nil {
 			return err
 		}
+		issued, err := c.host.IssuedAllocations(c.saved.Revision)
+		if err != nil {
+			return err
+		}
+		if issued[id] != a {
+			return fmt.Errorf("provision %q: %w", id, hosts.ErrOwnership)
+		}
 		next := c.saved
 		next.Reservations = maps.Clone(c.saved.Reservations)
 		next.Reservations[id] = &a

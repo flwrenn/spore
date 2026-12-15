@@ -89,6 +89,8 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 				return inventory{}, fmt.Errorf("pending job %q: %w", id, hosts.ErrOwnership)
 			}
 			a = &reply
+		} else if issued[id] != *a {
+			return inventory{}, fmt.Errorf("confirmed job %q: %w", id, hosts.ErrOwnership)
 		}
 		if err := inv.check(*a); err != nil {
 			return inventory{}, err
