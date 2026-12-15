@@ -12,6 +12,7 @@ Read the document that matches the moment. Do not guess from this file.
 | Choosing what to work on, or tempted by a later phase | `PLAN.md#delivery-order` and the [milestones](https://github.com/flwrenn/spore/milestones) |
 | Asking why Spore works the way it does | `PLAN.md#design-choices` |
 | Touching `internal/controller` or `internal/hosts` | `PLAN.md#restart-during-simulated-provisioning-and-cleanup` |
+| Naming a thing in code, a doc or a commit | `docs/glossary.md` |
 | Running the CLI, or changing a configuration field or the scenario format | `docs/spore.md` |
 | Reviewing a pull request, answering CodeRabbit or merging | `.github/review/README.md` |
 | Finding a vulnerability or an exposed credential | `SECURITY.md` |
