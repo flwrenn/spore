@@ -1,1 +1,1 @@
-internal/controller/testdata/unbound -text
+internal/controller/testdata/* -text
