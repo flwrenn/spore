@@ -196,6 +196,11 @@ func TestProvisionRechecksAfterDispatch(t *testing.T) {
 		t.Fatalf("provision with a disk for a completed job: %v", err)
 	}
 	delete(h.Present.Workspaces, "unexpected")
+	h.Present.Workers[a.Worker] = "elsewhere"
+	if err := c.Provision(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("provision with a relabelled worker from a completed job: %v", err)
+	}
+	delete(h.Present.Workers, a.Worker)
 	h.Present.Workspaces["first"] = "B1"
 	h.Present.Workspaces["second"] = "B1"
 	if err := c.Provision(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
@@ -206,6 +211,31 @@ func TestProvisionRechecksAfterDispatch(t *testing.T) {
 	check(t, c.Provision(t.Context()))
 	if !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1"}) {
 		t.Fatalf("requests %v", h.requests)
+	}
+}
+
+func TestRestartWithUnownedDiskFromCompletedJob(t *testing.T) {
+	h := new(host)
+	c, path, a := cleaning(t, h)
+	check(t, h.Cleanup(t.Context(), a))
+	check(t, c.Reconcile(t.Context()))
+	h.Present.Workspaces[a.Workspace] = ""
+
+	c = openOnly(t, path, h)
+	if err := c.Reconcile(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("reconciled with A1's disk still present: %v", err)
+	}
+	if err := c.Provision(t.Context()); !errors.Is(err, controller.ErrUnreconciled) || len(h.requests) != 1 {
+		t.Fatalf("provision returned %v, requests %v", err, h.requests)
+	}
+	if owner, ok := h.Present.Workspaces[a.Workspace]; !ok || owner != "" {
+		t.Fatal("changed the unowned disk")
+	}
+	delete(h.Present.Workspaces, a.Workspace)
+	check(t, c.Reconcile(t.Context()))
+	check(t, c.Provision(t.Context()))
+	if !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1"}) {
+		t.Fatalf("requests after recovery: %v", h.requests)
 	}
 }
 
