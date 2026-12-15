@@ -47,6 +47,11 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(verdict([], lock_only, ["head"]), "excluded")
         self.assertEqual(verdict([], lock_only, ["head"], set()), "incomplete")
 
+    def test_mixed_review_must_include_the_lockfile(self):
+        mixed = {("base", "head"): CODE | LOCK}
+        self.assertEqual(verdict([span("base", "head")], mixed), "incomplete")
+        self.assertEqual(verdict([span("base", "head", CODE | LOCK)], mixed), "covered")
+
     def test_lockfile_between_two_reviewed_ranges(self):
         reports = [span("base", "a"), span("b", "head")]
         lock = {("a", "b"): LOCK}

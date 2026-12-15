@@ -64,6 +64,24 @@ class ArchiveTest(unittest.TestCase):
         self.annotations = []
         self.assertFalse(report(self.api)[0])
 
+    def test_live_only_never_reads_the_archive(self):
+        self.api.get = Mock(wraps=self.get)
+        ok, reason = report(self.api, live_only=True)
+        self.assertFalse(ok)
+        self.assertIn("local", reason)
+        self.api.reports.return_value = [FIRST, LATEST]
+        self.assertTrue(report(self.api, live_only=True)[0])
+        self.assertFalse(any(c.args[0].startswith("actions/") for c in self.api.get.call_args_list))
+
+    def test_archived_mixed_review_must_include_the_lockfile(self):
+        mixed = {"a.py", "docs/two words.md", "pnpm-lock.yaml"}
+        self.api.files.side_effect = lambda a, b: mixed if b == MIDDLE else {"a.py"}
+        self.assertFalse(report(self.api)[0])
+        body = FIRST["body"].replace("processing: 2", "processing: 3")
+        body = body.replace("* `a.py`", "* `a.py`\n* `pnpm-lock.yaml`")
+        self.annotations[0]["message"] = capture(dict(EVENT, comment=dict(FIRST, body=body)))
+        self.assertTrue(report(self.api)[0])
+
     def test_large_review_survives_the_runner_notice_limit_and_still_checks_every_path(self):
         paths = {f"packages/engine/src/scenarios/training-week-{n}.py" for n in range(100)}
         listing = "\n".join(f"* `{path}`" for path in sorted(paths, reverse=True))
