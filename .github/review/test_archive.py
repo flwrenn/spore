@@ -63,6 +63,20 @@ class ArchiveTest(unittest.TestCase):
         self.annotations = []
         self.assertFalse(report(self.api)[0])
 
+    def test_large_review_survives_the_runner_notice_limit_and_still_checks_every_path(self):
+        paths = {f"packages/engine/src/scenarios/training-week-{n}.py" for n in range(100)}
+        listing = "\n".join(f"* `{path}`" for path in sorted(paths, reverse=True))
+        body = FIRST["body"].replace("processing: 2", f"processing: {len(paths)}")
+        body = body.replace("* `a.py`\n* `docs/two words.md`", listing)
+        message = capture(dict(EVENT, comment=dict(FIRST, body=body)))
+        self.assertLessEqual(len(message), 4096)
+        self.annotations[0]["message"] = message
+        self.api.files.side_effect = lambda a, b: paths if b == MIDDLE else {"a.py"}
+        self.assertTrue(report(self.api)[0])
+        paths.pop()
+        paths.add("unreviewed.py")
+        self.assertFalse(report(self.api)[0])
+
     def test_only_a_completed_bot_update_on_a_pull_request_is_archived(self):
         pending = "<!-- This is an auto-generated comment: review in progress by coderabbit.ai -->"
         skipped = FIRST["body"].replace("<!-- recent_review_end -->", "Files skipped<!-- recent_review_end -->")
