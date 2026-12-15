@@ -104,11 +104,11 @@ Run `go test -v ./internal/controller` to exercise both interruptions. The fake 
 
 ## P4 · Prove the worker disappears
 
-- [ ] After P2, confirm the OS and version, CPU virtualization support, available memory, storage, network isolation and backup exclusions. Use only a dedicated test pool or dataset. Verify the actual host's supported VM lifecycle and permission model.
+- [ ] After P2, complete the [one-slot TrueNAS host checklist](docs/truenas-host-checklist.md) privately with the NAS owner. Verify the installed release's VM lifecycle and permissions. Use only a dedicated test pool or dataset.
 - [ ] Build an approved Linux image without credentials. Block guest access to home devices, NAS shares, the management API and other workers. Allow the required outbound services. Never expose a NAS management port publicly.
 - [ ] Record the exact VM and newly created storage IDs for each attempt. Forward only sanitized diagnostics and test reports to a capped volume. Keep them for at most seven days. Limit report sizes, restrict readers and exclude raw worktrees, tokens and environment dumps.
 - [ ] Unit check. Simulate missing disks, stale responses, log export failure and restart during teardown. Verify the service preserves unrelated resources and quarantines unverified slots.
-- [ ] Live check. Run a failing job with a unique marker. Prove that the next worker cannot read it. Check VM inventory, disposable volumes, snapshots and backups. [TrueNAS 25.10 VM deletion](https://api.truenas.com/v25.10/api_methods_vm.delete.html) leaves disks by default. Check the installed version before using its API.
+- [ ] Live check. Run a failing job with a unique marker. Prove that the next worker cannot read it. Check VM inventory, disposable volumes, snapshots and backups. Verify disk removal separately even if the VM is gone.
 - [ ] Performance check. Record idle managed storage and the NAS owner's normal service metric first. After repeated success, failure and cancellation, fail on any extra disposable disk, any diagnostic quota breach or any violation of the owner's service threshold.
 
 ## P5 · Test two owners on one real slot
