@@ -12,6 +12,7 @@ Read the document that matches the moment. Do not guess from this file.
 | Choosing what to work on, or tempted by a later phase | `PLAN.md#delivery-order` and the [milestones](https://github.com/flwrenn/spore/milestones) |
 | Asking why Spore works the way it does | `PLAN.md#design-choices` |
 | Touching `internal/controller` or `internal/hosts` | `PLAN.md#restart-during-simulated-provisioning-and-cleanup` |
+| Naming a thing in code, a doc or a commit | `docs/glossary.md` |
 | Running the CLI, or changing a configuration field or the scenario format | `docs/spore.md` |
 | Reviewing a pull request, answering CodeRabbit or merging | `.github/review/README.md` |
 | Finding a vulnerability or an exposed credential | `SECURITY.md` |
@@ -58,7 +59,7 @@ Imports point one way. `internal/scheduler`, `internal/config` and `internal/hos
 
 ## Before pushing
 
-Run `make check` and `go test -race -count=1 ./...`. CI's Linux job runs both, then `make demo lifecycle`. If you changed `.github/review/`, also run `python3 -B -m unittest discover -s .github/review`. After you push, read the three `verify (…)` jobs.
+Run `make check` and `go test -race -count=1 ./...`. CI's Linux job runs both, then `make demo lifecycle`. If you changed `.github/review/`, also run `python3 -B -m unittest discover -s .github/review`. After you push, read the three `verify (…)` jobs and `minimum Go (ubuntu-latest)`.
 
 ## Review and merge
 
