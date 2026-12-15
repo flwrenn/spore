@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from unittest.mock import Mock
 
@@ -93,6 +94,30 @@ class ArchiveTest(unittest.TestCase):
 
         self.api.get = pages
         self.assertTrue(report(self.api)[0])
+
+    def test_archive_stops_as_soon_as_the_review_chain_is_complete(self):
+        def get(path, **kwargs):
+            if path.startswith("actions/runs?"):
+                return {"workflow_runs": [WORKFLOW, dict(WORKFLOW, id=41)]}
+            return self.get(path, **kwargs)
+
+        self.api.get = get
+        self.assertTrue(report(self.api)[0])
+
+    def test_failed_archive_lookup_cannot_supply_or_prevent_coverage(self):
+        def get(path, **kwargs):
+            if path.startswith("actions/runs?"):
+                return {"workflow_runs": [dict(WORKFLOW, id=41), WORKFLOW]}
+            if path == "actions/runs/41/jobs":
+                raise subprocess.TimeoutExpired("gh", 60)
+            return self.get(path, **kwargs)
+
+        self.api.get = get
+        self.assertTrue(report(self.api)[0])
+        self.annotations = []
+        ok, reason = report(self.api)
+        self.assertFalse(ok)
+        self.assertIn("Retry", reason)
 
     def test_only_the_default_branch_collector_and_its_job_are_trusted(self):
         for change in (dict(actor={"id": 9}), dict(path=".github/workflows/review-coverage.yml"),
