@@ -3,6 +3,7 @@ package controller_test
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -239,6 +240,44 @@ func TestRestartWithUnownedDiskFromCompletedJob(t *testing.T) {
 	}
 }
 
+type issuedHost struct {
+	*host
+	issued map[hosts.AttemptID]hosts.Allocation
+}
+
+func (h *issuedHost) IssuedAllocations(current hosts.Revision) (map[hosts.AttemptID]hosts.Allocation, error) {
+	if _, err := h.host.IssuedAllocations(current); err != nil {
+		return nil, err
+	}
+	return maps.Clone(h.issued), nil
+}
+
+func TestCleanupRequiresMatchingIssuedAllocation(t *testing.T) {
+	h := new(host)
+	c, path, a := cleaning(t, h)
+	check(t, h.Cleanup(t.Context(), a))
+	before := c.Snapshot()
+	saved, err := os.ReadFile(path)
+	check(t, err)
+
+	other := a
+	other.Workspace = "other-disk"
+	for _, issued := range []map[hosts.AttemptID]hosts.Allocation{nil, {a.Attempt: other}} {
+		c = openOnly(t, path, &issuedHost{h, issued})
+		if err := c.Reconcile(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
+			t.Errorf("reconcile with issued records %v: %v", issued, err)
+		}
+		got, err := os.ReadFile(path)
+		check(t, err)
+		if !bytes.Equal(got, saved) || !reflect.DeepEqual(c.Snapshot(), before) {
+			t.Fatal("released A1 without a matching host record")
+		}
+	}
+	if s := reopen(t, path, h).Snapshot(); len(s.Active) != 1 || s.Active[0].ID != "B1" {
+		t.Fatalf("did not release A1 after restoring the host record: %+v", s)
+	}
+}
+
 func TestLaterPendingClaimBlocksDispatch(t *testing.T) {
 	h := new(host)
 	c, path := create(t, h)
@@ -258,6 +297,24 @@ func TestLaterPendingClaimBlocksDispatch(t *testing.T) {
 	check(t, c.Provision(t.Context()))
 	if !slices.Equal(h.requests, []hosts.AttemptID{"A", "B"}) {
 		t.Fatalf("requests after recovery: %v", h.requests)
+	}
+}
+
+func TestLaterPendingReplyBlocksDispatch(t *testing.T) {
+	h := new(host)
+	c, path := create(t, h)
+	apply(t, c, "pause", "capacity 2 4 8 48", "enqueue A alice web", "enqueue B bob api")
+	check(t, c.Apply("resume"))
+
+	b := hosts.Allocation{Attempt: "B", Worker: "worker-B", Workspace: "disk-B"}
+	h.Present.Workers = map[hosts.WorkerID]hosts.AttemptID{b.Worker: b.Attempt}
+	h.Present.Workspaces = map[hosts.WorkspaceID]hosts.AttemptID{b.Workspace: b.Attempt}
+	c = openOnly(t, path, &issuedHost{h, map[hosts.AttemptID]hosts.Allocation{"B": b}})
+	if err := c.Reconcile(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("accepted a host reply for B before requesting A: %v", err)
+	}
+	if err := c.Provision(t.Context()); !errors.Is(err, controller.ErrUnreconciled) || len(h.requests) != 0 {
+		t.Fatalf("provision returned %v, requests %v", err, h.requests)
 	}
 }
 

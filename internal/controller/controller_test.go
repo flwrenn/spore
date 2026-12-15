@@ -284,6 +284,7 @@ func TestRejectInvalidAllocation(t *testing.T) {
 		{"wrong attempt", func(a *hosts.Allocation, _ hosts.Allocation) { a.Attempt = "other" }},
 		{"missing worker", func(a *hosts.Allocation, _ hosts.Allocation) { a.Worker = "" }},
 		{"missing disk", func(a *hosts.Allocation, _ hosts.Allocation) { a.Workspace = "" }},
+		{"unissued disk", func(a *hosts.Allocation, _ hosts.Allocation) { a.Workspace = "wrong-disk" }},
 		{"shared worker", func(a *hosts.Allocation, held hosts.Allocation) { a.Worker = held.Worker }},
 		{"shared disk", func(a *hosts.Allocation, held hosts.Allocation) { a.Workspace = held.Workspace }},
 	} {
