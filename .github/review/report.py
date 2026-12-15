@@ -7,8 +7,9 @@ import time
 from dataclasses import replace
 from functools import cache
 
+from archive import archived
 from coverage_policy import coverage
-from evidence import lock_skip, parse_review
+from evidence import LockSkip, parse_evidence
 from github_data import GitHub
 
 
@@ -49,29 +50,33 @@ def assess(api, revision, run, reset):
 
     reviews = []
     exclusions = set()
-    for record in api.reports():
-        if excluded and (sha := lock_skip(record, api.repo, reset)):
-            exclusions.add(sha)
-            continue
-        review = parse_review(record)
-        if not review or review.at <= reset or review.end not in on_branch:
-            continue
-        result = check(review.end)
-        if completed(result) and result["started_at"] <= review.at <= result["completed_at"]:
+    live = (parse_evidence(record, api.repo) for record in api.reports())
+    for source in (live, archived(api)):
+        for review in source:
+            if not review or review.at <= reset or review.end not in on_branch:
+                continue
+            result = check(review.end)
+            if (not result or not result["completed_at"]
+                    or not result["started_at"] <= review.at <= result["completed_at"]):
+                continue
+            if isinstance(review, LockSkip):
+                if excluded and path_skip(result):
+                    exclusions.add(review.end)
+                continue
+            if not completed(result):
+                continue
             if review.start != merge_base and review.start not in on_branch:
                 if not api.is_target_range(review.start, review.end, revision.base, merge_base):
                     continue
                 review = replace(review, start=merge_base)
             reviews.append(review)
-
+        verdict = coverage(merge_base, commits, reviews, api.files, excluded, exclusions.__contains__)
+        if verdict == "covered" and completed(run):
+            return True, "Confirmed CodeRabbit coverage through this commit."
+        if verdict == "excluded" and path_skip(run):
+            return True, "Confirmed only the excluded root lockfile changed since the last review or PR base."
     if not reviews and not path_skip(run):
         return False, "No verified CodeRabbit report for this PR and commit."
-    verdict = coverage(merge_base, commits, reviews, api.files, excluded,
-                       lambda sha: sha in exclusions and path_skip(check(sha)))
-    if verdict == "covered" and completed(run):
-        return True, "Confirmed CodeRabbit coverage through this commit."
-    if verdict == "excluded" and path_skip(run):
-        return True, "Confirmed only the excluded root lockfile changed since the last review or PR base."
     return False, "Review coverage is incomplete. Request a full CodeRabbit review on this revision."
 
 

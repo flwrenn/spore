@@ -14,6 +14,12 @@ class Review:
     at: str
 
 
+@dataclass(frozen=True)
+class LockSkip:
+    end: str
+    at: str
+
+
 RANGE = re.compile(
     r"^Reviewing files that changed from the base of the PR and between "
     r"([0-9a-f]{40}) and ([0-9a-f]{40})\.$", re.MULTILINE
@@ -45,24 +51,25 @@ def _walkthrough(body: str) -> tuple[str, str] | None:
     return body.partition(end)[0].partition(start)[2], commit
 
 
+def is_bot(user):
+    return (isinstance(user, dict) and user.get("id") == 136622811
+            and user.get("login") == "coderabbitai[bot]" and user.get("type") == "Bot")
+
+
 def _bot_body(record: dict) -> str | None:
-    if not isinstance(record, dict):
-        return None
-    user = record.get("user")
-    if not isinstance(user, dict) or user.get("id") != 136622811:
-        return None
-    if user.get("login") != "coderabbitai[bot]" or user.get("type") != "Bot":
+    if not isinstance(record, dict) or not is_bot(record.get("user")):
         return None
     app = record.get("performed_via_github_app")
     if app is not None and (not isinstance(app, dict) or app.get("id") != 347564):
         return None
     body = record.get("body")
-    if not isinstance(body, str) or not body.startswith("<!-- coderabbit-ai-generated:v1 -->"):
+    if (not isinstance(body, str) or not body.startswith("<!-- coderabbit-ai-generated:v1 -->")
+            or "<!-- This is an auto-generated comment: review in progress by coderabbit.ai -->" in body):
         return None
     return body.replace("\r\n", "\n")
 
 
-def _valid_time(at):
+def valid_time(at):
     if not isinstance(at, str) or len(at) != 20:
         return False
     try:
@@ -72,12 +79,12 @@ def _valid_time(at):
     return True
 
 
-def lock_skip(record: dict, repo: str, reset: str) -> str | None:
+def lock_skip(record: dict, repo: str) -> LockSkip | None:
     body = _bot_body(record)
     if not body or "commit_id" in record:
         return None
     at = record.get("updated_at")
-    if not _valid_time(at) or at <= reset:
+    if not valid_time(at):
         return None
     start = "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->"
     end = "<!-- end of auto-generated comment: skip review by coderabbit.ai -->"
@@ -92,7 +99,7 @@ def lock_skip(record: dict, repo: str, reset: str) -> str | None:
         r"^> - \*\*Commit\*\*: \[[0-9a-f]+\]\(<https://github\.com/"
         + re.escape(repo) + r"/commit/([0-9a-f]{40})>\)$", section, re.MULTILINE
     )
-    return commits[0] if len(commits) == 1 else None
+    return LockSkip(commits[0], at) if len(commits) == 1 else None
 
 
 def parse_review(record: dict) -> Review | None:
@@ -122,6 +129,12 @@ def parse_review(record: dict) -> Review | None:
     paths = [line[3:-1] for line in selected[2].rstrip("\n").split("\n")]
     if str(len(paths)) != selected[1] or len(paths) != len(set(paths)):
         return None
-    if not _valid_time(at):
+    if not valid_time(at):
         return None
     return Review(start, end, frozenset(paths), at)
+
+
+def parse_evidence(record: dict, repo: str) -> Review | LockSkip | None:
+    if repo == "flwrenn/rally" and (skip := lock_skip(record, repo)):
+        return skip
+    return parse_review(record)

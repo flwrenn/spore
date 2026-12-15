@@ -5,6 +5,7 @@ on:
     types: [opened, reopened, ready_for_review, synchronize, edited, converted_to_draft]
 
 permissions:
+  actions: read
   contents: read
   pull-requests: read
   issues: read
