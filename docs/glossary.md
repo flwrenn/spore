@@ -1,10 +1,10 @@
 # Controller glossary
 
-These are the terms that `internal/controller` and `internal/hosts` use for reservations, restarts and cleanup. Each entry names the file and the symbol that define the term. [Restart during simulated provisioning and cleanup](../PLAN.md#restart-during-simulated-provisioning-and-cleanup) in the delivery plan shows how the pieces work together.
+This glossary defines the terms for reservations, restarts and cleanup in `internal/controller` and the packages it uses: `internal/hosts`, `internal/scheduler` and `internal/config`. Each entry names the file and the symbol that define the term. [Restart during simulated provisioning and cleanup](../PLAN.md#restart-during-simulated-provisioning-and-cleanup) in the delivery plan shows how the pieces work together.
 
 ## Allocation
 
-A `hosts.Allocation` records the worker ID and the workspace ID that one host issued for an [attempt](#attempt). The workspace is the worker's disk. The allocation stays bound to its attempt after cleanup removes both resources. A confirmed [reservation](#reservation) stores the allocation.
+A `hosts.Allocation` records the worker ID and the workspace ID that one host issued for an [attempt](#attempt). The workspace is the worker's disk. The allocation stays tied to its attempt after cleanup removes both resources. A confirmed [reservation](#reservation) stores the allocation.
 
 Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `Allocation`.
 
@@ -24,7 +24,7 @@ Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `Host.CheckHistor
 
 ## Global block on ambiguous ownership
 
-When the controller cannot prove which attempt owns a resource, it stops all work instead of holding one slot. The check covers only resources tied to a job in the history, which are resources whose label names such a job and resources in such a job's allocation. Other resources, such as an unowned disk that no job's allocation names, do not block the controller. `Controller.inventory` returns an error in each of these cases:
+When the controller cannot prove which attempt owns a resource, it blocks every new event, new start and slot release instead of holding one slot. Workers that are already running keep running. The check covers only resources tied to a job in the history, which are resources whose label names such a job and resources in such a job's allocation. Other resources, such as an unowned disk that no job's allocation names, do not block the controller. `Controller.inventory` returns an error in each of these cases:
 
 - A waiting or completed job's attempt ID labels a present worker or workspace.
 - A worker or workspace that the host issued to a completed job is still present, whatever its label.
@@ -39,7 +39,7 @@ Source: [`internal/controller/reconcile.go`](../internal/controller/reconcile.go
 
 ## History
 
-The history is the content of the controller's state file. It records the initial configuration, every applied event, one [reservation](#reservation) for each active job and the latest [revision](#revision). The controller rebuilds the scheduler state by replaying the events. `history.save` writes a `spore-controller-v1` header with a SHA-256 checksum. `load` rejects a file whose checksum or encoding differs. The file is separate from the CLI's `spore-v1` checkpoints. Use one writer per file. The file has no writer lock and keeps every applied event.
+The history is the content of the controller's state file. It records the initial configuration, every applied event, one [reservation](#reservation) for each active job and the latest [revision](#revision). The controller rebuilds the scheduler state by replaying the events. `history.save` writes a `spore-controller-v1` header with a SHA-256 checksum. `load` rejects a file whose checksum or encoding differs. The file is separate from the CLI's `spore-v1` checkpoints. Use one writer per file. The file has no writer lock, and its event list only grows.
 
 Source: [`internal/controller/controller.go`](../internal/controller/controller.go), `history` and `history.replay`. [`internal/controller/file.go`](../internal/controller/file.go), `history.encode`, `history.save` and `load`.
 
@@ -74,7 +74,7 @@ Source: [`internal/controller/controller.go`](../internal/controller/controller.
 
 ## Quarantine
 
-A job is quarantined after a failed cleanup, and its scheduler phase is `quarantined`. The job keeps its slot until a later cleanup succeeds. A `cleanup <id> failed` event quarantines the job. `Reconcile` records that event when a job in the `cleaning` phase has exactly one of its worker and workspace left. It records `cleanup <id> ok` when both are gone. A quarantine holds only its own slot, and the other slots stay usable. Compare the [global block on ambiguous ownership](#global-block-on-ambiguous-ownership), which stops all work.
+A job is quarantined after a failed cleanup, and its scheduler phase is `quarantined`. The job keeps its slot until a later cleanup succeeds. A `cleanup <id> failed` event quarantines the job. `Reconcile` records that event when a job in the `cleaning` phase has exactly one of its worker and workspace left. It records `cleanup <id> ok` when both are gone. A quarantine holds only its own slot, and the other slots stay usable. Compare the [global block on ambiguous ownership](#global-block-on-ambiguous-ownership), which blocks every new start and slot release.
 
 Source: [`internal/scheduler/scheduler.go`](../internal/scheduler/scheduler.go), `quarantined` and `State.Cleanup`. [`internal/controller/reconcile.go`](../internal/controller/reconcile.go), `Controller.Reconcile`.
 
