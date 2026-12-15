@@ -1,0 +1,38 @@
+capacity 2 4 8 48
+enqueue A1 alice web
+enqueue A2 alice web
+# B3 arrived before A3. After reconnect, owner rotation gives A3 the next slot.
+enqueue B1 bob tooling
+enqueue B2 bob tooling
+enqueue B3 bob tooling
+enqueue B4 bob tooling
+enqueue B5 bob tooling
+enqueue A3 alice web
+enqueue A4 alice web
+enqueue A5 alice web
+
+# Alice's running jobs finish offline. Bob takes both slots.
+offline alice
+finish A1
+cleanup A1 ok
+finish A2
+cleanup A2 ok
+
+# B1 and B2 keep running. New grants alternate from A3 through B5.
+online alice
+finish B1
+cleanup B1 ok
+finish B2
+cleanup B2 ok
+finish A3
+cleanup A3 ok
+finish B3
+cleanup B3 ok
+finish A4
+cleanup A4 ok
+finish B4
+cleanup B4 ok
+finish A5
+cleanup A5 ok
+finish B5
+cleanup B5 ok

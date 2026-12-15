@@ -39,18 +39,24 @@ func TestWorkerScenario(t *testing.T) {
 }
 
 func TestWorkerRestartAtEveryEventBoundary(t *testing.T) {
-	all := simulateJSON(t, "-config", sample, "-lifecycle", workerExample)
-	data, err := os.ReadFile(workerExample)
+	checkRestartAtEveryEventBoundary(t, workerExample, "-lifecycle")
+}
+
+func checkRestartAtEveryEventBoundary(t *testing.T, path string, flags ...string) {
+	t.Helper()
+	args := append([]string{"-config", sample}, flags...)
+	all := simulateJSON(t, append(args, path)...)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(string(data), "\n")
 	for i := 1; i < len(all); i++ {
 		prev := all[i-1]
-		saved := filepath.Join(t.TempDir(), "worker.spore")
+		saved := filepath.Join(t.TempDir(), "saved.spore")
 		before := tempFile(t, strings.Join(lines[:prev.Line], "\n"))
 		after := tempFile(t, strings.Repeat("\n", prev.Line)+strings.Join(lines[prev.Line:], "\n"))
-		simulateJSON(t, "-config", sample, "-lifecycle", "-save", saved, before)
+		simulateJSON(t, append(args, "-save", saved, before)...)
 		ids := []string{}
 		for _, j := range prev.State.Active {
 			ids = append(ids, j.ID)

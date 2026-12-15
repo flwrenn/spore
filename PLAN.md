@@ -72,7 +72,7 @@ The budget is the share available for CI after the NAS, other services, diagnost
 - [x] Reconcile a fake host after restart. Hold the slot while either the worker or its workspace remains. Verify that B1 starts once ahead of A2.
 - [ ] On restart, reconcile actual resources before accepting work. Quarantine ambiguous ownership. Do not retry destructive operations against unknown disks.
 - [ ] Live check. Run the scheduler against a fake VM provider with two owners. The next eligible owner gets the next free slot. Pausing and resuming loses no queued demand.
-- [ ] Performance check. Record the trunk dispatch trace against the same backlog. With two continuously ready owners, fail if either waits through more than one eligible grant to the other. Exclude active work already running before both became ready.
+- [x] Performance check. `TestReconnectTrace` records the trunk dispatch order for [the reconnect backlog](examples/reconnect.events). With both owners ready, new grants must alternate. B1 and B2 were already running when Alice returned.
 
 ### Restart during simulated provisioning and cleanup
 
