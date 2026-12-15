@@ -21,17 +21,18 @@ Read the document that matches the moment. Do not guess from this file.
 Imports point one way. `internal/scheduler`, `internal/config` and `internal/hosts` import no other Spore package. Keep them that way.
 
 - `internal/scheduler` decides which waiting job starts next. Keep it deterministic: the same events give the same trace.
+- `internal/config` loads and validates the capacity file and computes the slot limit.
 - `internal/hosts` defines the `Host` interface and `hosts.Fake`. A real VM provider belongs here.
 - `internal/scenario` applies simulation events to the scheduler and writes checkpoints.
 - `internal/controller` saves reservations, provisions through a `hosts.Host` and reconciles after a restart. It is the only package that talks to a host.
-- `cmd/spore` is the CLI. It uses the scheduler and `internal/scenario`, not the controller.
+- `cmd/spore` is the CLI. It uses `internal/config`, the scheduler and `internal/scenario`, not the controller.
 
 ## Judgment calls
 
 - Keep each pull request within one milestone. File an issue for anything that belongs to a later one.
 - In the controller, fail closed when ownership or inventory is uncertain. Hold the slot, block new starts and leave the resource alone. Release a slot only after fresh inventory shows that both the worker and its disk are gone. The CLI simulator is exempt: it treats a `cleanup … ok` event as that evidence.
 - When a document that describes current behavior disagrees with the code, believe the code and fix the document in the same pull request. When code breaks a design choice or the fail-closed rule above, the code is the bug.
-- A choice in `PLAN.md#design-choices` is settled. Reopen it only with new evidence, such as a failed test against the fake host or a host API that behaves differently.
+- A choice in `PLAN.md#design-choices` is settled. Reopen it only with new evidence, such as a fake-host test showing that the choice cannot hold, or a host API that behaves differently.
 
 ## Working together
 
