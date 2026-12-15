@@ -68,7 +68,7 @@ Use synthetic examples in public issues and pull requests. Follow the [security 
 
 | Responsibility | Suggested owner | First contribution |
 | --- | --- | --- |
-| Runner service | Project maintainer | Connect the scheduler to a fake VM provider and reconcile worker identities on restart. |
+| Runner service | Project maintainer | Show that owners keep taking turns through a disconnect and reconnect, using synthetic queues ([#13](https://github.com/flwrenn/spore/issues/13)). |
 | Hosting | NAS owner | Confirm how much CPU, RAM, and disk space CI can use. Test recovery on disposable storage. |
 | Repository access | Each repository owner | Select a private test repository and verify their own registration service can run with their laptop asleep. |
 
