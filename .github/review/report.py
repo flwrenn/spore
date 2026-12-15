@@ -5,7 +5,8 @@ import subprocess
 import sys
 import time
 from dataclasses import replace
-from functools import cache
+from functools import cache, partial
+from itertools import chain
 
 from archive import archived
 from coverage_policy import EXCLUSIONS, coverage
@@ -66,7 +67,8 @@ def assess(api, revision, run, reset):
 
     reviews = []
     exclusions = set()
-    for source in (full_candidates, remaining, archived(api)):
+    records = archived(api, partial(lookup, api.get))
+    for source in chain((full_candidates, remaining), ((record,) for record in records)):
         if not source:
             continue
         for review in source:

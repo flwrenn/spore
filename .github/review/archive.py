@@ -66,10 +66,10 @@ def decode(message, api):
     return ArchivedReview(start, end, digest, at)
 
 
-def matching_runs(api):
+def matching_runs(api, get):
     query = "actions/runs?event=issue_comment&branch=main&status=success&per_page=100"
     for page in range(1, 11):
-        result = api.get(f"{query}&page={page}")
+        result = get(f"{query}&page={page}")
         if not isinstance(result, dict):
             return
         runs = result["workflow_runs"]
@@ -85,10 +85,10 @@ def matching_runs(api):
             return
 
 
-def archived(api):
-    for run in islice(matching_runs(api), 25):
-        result = api.get(f"actions/runs/{run['id']}/jobs")
-        if result["total_count"] != 1 or len(result["jobs"]) != 1:
+def archived(api, get):
+    for run in islice(matching_runs(api, get), 25):
+        result = get(f"actions/runs/{run['id']}/jobs")
+        if result is None or result["total_count"] != 1 or len(result["jobs"]) != 1:
             continue
         job = result["jobs"][0]
         if (job["run_id"] != run["id"] or job["head_sha"] != run["head_sha"]
@@ -99,7 +99,9 @@ def archived(api):
         match = re.fullmatch(re.escape(url) + r"([1-9][0-9]*)", job.get("check_run_url") or "")
         if not match:
             continue
-        annotations = api.get(f"check-runs/{match[1]}/annotations?per_page=100")
+        annotations = get(f"check-runs/{match[1]}/annotations?per_page=100")
+        if annotations is None:
+            continue
         notices = [a["message"] for a in annotations if a["annotation_level"] == "notice"
                    and a["message"].startswith(PREFIX)]
         if len(notices) == 1 and (record := decode(notices[0], api)):
