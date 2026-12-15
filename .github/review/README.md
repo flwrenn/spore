@@ -7,7 +7,7 @@ Keep drafts quiet. Once a PR is ready, [CodeRabbit](../../.coderabbit.yaml) revi
 Authors and agents must [verify coverage locally](#verify-locally) for the current head and target of every layer. **CodeRabbit coverage (pilot)** is advisory. The PR can change the workflow and verifier that produce its result. A green checks summary can also include a [skipped review](https://docs.coderabbit.ai/pr-reviews/status-check).
 
 - **PASS** means the bot completed a review covering the changes, possibly over several pushes. A verified report with no findings counts. Address or answer findings and resolve the conversations separately.
-- **BLOCKED** means evidence is missing, stale or incomplete. Check the job output. If CodeRabbit is still working, wait for it. If rate-limited, wait for capacity. A size limit needs a smaller PR.
+- **BLOCKED** means evidence is missing, stale or incomplete. Check the job output. If a GitHub lookup failed, retry verification before requesting another review. If CodeRabbit is still working, wait for it. If rate-limited, wait for capacity. A size limit needs a smaller PR.
 - When coverage is uncertain, request `@coderabbitai full review` on its own line. Re-run the coverage job after the review completes. A rewritten history or changed target needs fresh evidence.
 
 Only Rally's root `pnpm-lock.yaml` is excluded. Both the check and bot comment must confirm a path-filter skip on the same PR and commit. The comment must name the root lockfile. Only that file may have changed since the last confirmed review, or across the whole PR if there was no review. Spore has no exclusions.
@@ -30,10 +30,10 @@ python3 -B .github/review/report.py flwrenn/spore 26 \
 
 Proceed only if the target permits an immediate merge and the PR has no pending merge. Stop if either condition is uncertain. When a branch requires a queue, [GitHub CLI](https://cli.github.com/manual/gh_pr_merge) can enqueue the PR or enable auto-merge even without `--auto`. A later **BLOCKED** result cannot cancel either action.
 
-GitHub's [merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) can pin only the PR head. Someone could retarget the PR without changing either commit.
+GitHub's [merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) can pin only the PR head. Retargeting the PR or rewriting its history invalidates the review even if someone restores the original branch and commit.
 
-1. Before final verification, coordinate with everyone who can retarget the PR or update the target branch, including automation. Pause both actions until GitHub confirms the merge result. If you cannot keep the PR pointed at the same branch and prevent other updates to its tip, stop.
-2. Require a fresh local **PASS** for the intended target branch and both SHAs. Recheck the PR's target name and tip immediately before submitting. If either branch moves or the PR is retargeted, stop and verify again.
+1. Before final verification, coordinate with everyone who can push to either branch or retarget the PR, including automation. Pause all updates to the PR head and the target branch, including force pushes, and keep the target fixed until GitHub confirms the merge result. Stop if you cannot maintain that pause.
+2. Require a fresh local **PASS** for the intended target branch and both SHAs. Recheck the target name and both branch tips immediately before submitting. If either branch changed or the PR was retargeted, stop and verify again, even if the current values match.
 3. For an authorized direct merge, pin the verified head with `expectedHeadSha` in T3 or `--match-head-commit` in GitHub CLI. Keep auto-merge off. If the result is uncertain, check the PR's state before releasing the pause or retrying.
 
 ## How the pilot checks coverage
