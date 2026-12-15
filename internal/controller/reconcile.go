@@ -1,0 +1,125 @@
+package controller
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/flwrenn/spore/internal/hosts"
+	"github.com/flwrenn/spore/internal/scheduler"
+)
+
+// Reconcile observes the host without deleting or provisioning resources.
+// Apply and Provision stay blocked after a failed check or save.
+func (c *Controller) Reconcile(ctx context.Context) error {
+	c.needsReconcile = true
+	s := c.Snapshot()
+	inv, err := c.inventory(ctx, s)
+	if err != nil {
+		return err
+	}
+	var events []string
+	for _, job := range s.Active {
+		if job.Phase != "cleaning" && job.Phase != "quarantined" {
+			continue
+		}
+		a := c.saved.Reservations[hosts.AttemptID(job.ID)]
+		_, worker := inv.Workers[a.Worker]
+		_, disk := inv.Workspaces[a.Workspace]
+		switch {
+		case !worker && !disk:
+			events = append(events, "cleanup "+job.ID+" ok")
+		case worker != disk && job.Phase == "cleaning":
+			events = append(events, "cleanup "+job.ID+" failed")
+		}
+	}
+	if len(events) > 0 {
+		if err := c.record(events...); err != nil {
+			return err
+		}
+	}
+	c.needsReconcile = false
+	return nil
+}
+
+type inventory struct {
+	hosts.Inventory
+	workerClaims, diskClaims map[hosts.AttemptID]int
+}
+
+func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inventory, error) {
+	present, err := c.host.Inventory(ctx)
+	if err != nil {
+		return inventory{}, err
+	}
+	issued, err := c.host.IssuedAllocations(c.saved.Revision)
+	if err != nil {
+		return inventory{}, err
+	}
+	inv := inventory{present, claims(present.Workers), claims(present.Workspaces)}
+	for _, job := range s.Waiting {
+		id := hosts.AttemptID(job.ID)
+		if inv.workerClaims[id]+inv.diskClaims[id] != 0 {
+			return inventory{}, fmt.Errorf("waiting job %q: %w", id, hosts.ErrOwnership)
+		}
+	}
+	for _, job := range s.Completed {
+		id := hosts.AttemptID(job.ID)
+		if inv.workerClaims[id]+inv.diskClaims[id] != 0 {
+			return inventory{}, fmt.Errorf("completed job %q: %w", id, hosts.ErrOwnership)
+		}
+		if a, ok := issued[id]; ok {
+			if err := inv.check(a); err != nil {
+				return inventory{}, err
+			}
+		}
+	}
+	// Provision saves each reply before the next request. Only the first
+	// unconfirmed attempt can already have a worker or disk.
+	pending := 0
+	for _, job := range s.Active {
+		id := hosts.AttemptID(job.ID)
+		a := c.saved.Reservations[id]
+		if a == nil {
+			pending++
+			reply, ok := issued[id]
+			if !ok && inv.workerClaims[id]+inv.diskClaims[id] == 0 {
+				continue
+			}
+			if !ok || pending > 1 {
+				return inventory{}, fmt.Errorf("pending job %q: %w", id, hosts.ErrOwnership)
+			}
+			a = &reply
+		} else if issued[id] != *a {
+			return inventory{}, fmt.Errorf("confirmed job %q: %w", id, hosts.ErrOwnership)
+		}
+		if err := inv.check(*a); err != nil {
+			return inventory{}, err
+		}
+	}
+	return inv, nil
+}
+
+func (inv inventory) check(a hosts.Allocation) error {
+	id := a.Attempt
+	if conflict(inv.Workers, a.Worker, id, inv.workerClaims[id]) ||
+		conflict(inv.Workspaces, a.Workspace, id, inv.diskClaims[id]) {
+		return fmt.Errorf("allocation for %q: %w", id, hosts.ErrOwnership)
+	}
+	return nil
+}
+
+func claims[K comparable](resources map[K]hosts.AttemptID) map[hosts.AttemptID]int {
+	count := make(map[hosts.AttemptID]int)
+	for _, owner := range resources {
+		count[owner]++
+	}
+	return count
+}
+
+func conflict[K comparable](resources map[K]hosts.AttemptID, issued K, id hosts.AttemptID, count int) bool {
+	owner, present := resources[issued]
+	if !present {
+		return count != 0
+	}
+	return owner != id || count != 1
+}
