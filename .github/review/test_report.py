@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from dataclasses import replace
 from unittest.mock import Mock
@@ -135,6 +136,37 @@ class ReportTest(unittest.TestCase):
             self.assertTrue(report(self.api)[0])
         self.api.reports.return_value = [old, incremental]
         self.assertFalse(report(self.api)[0])
+
+    def test_historical_lookup_failures_discard_only_the_affected_review(self):
+        previous, target = "e" * 40, "c" * 40
+        self.api.history.return_value = START, [previous, END]
+        old = dict(FORMAL, commit_id=previous,
+                   body=FORMAL["body"].replace(START, target).replace(END, previous))
+        incremental = dict(CLEAN, body=CLEAN["body"].replace(START, previous))
+
+        def runs(sha):
+            if failure == "check" and sha == previous:
+                raise subprocess.CalledProcessError(1, "gh")
+            return [dict(RUN, head_sha=sha)]
+
+        def files(start, end):
+            if failure == "files" and end == previous:
+                raise subprocess.TimeoutExpired("gh", 60)
+            return {"a.py"}
+
+        self.api.runs, self.api.files = runs, files
+        for failure in ("check", "target", "files"):
+            with self.subTest(failure=failure):
+                self.api.is_target_range = Mock(return_value=True)
+                if failure == "target":
+                    self.api.is_target_range.side_effect = subprocess.CalledProcessError(1, "gh")
+                for records in ([old, CLEAN], [CLEAN, old]):
+                    self.api.reports.return_value = records
+                    self.assertTrue(report(self.api)[0])
+                self.api.reports.return_value = [old, incremental]
+                ok, reason = report(self.api)
+                self.assertFalse(ok)
+                self.assertIn("GitHub", reason)
 
     def test_retarget_or_rewrite_invalidates_an_earlier_run(self):
         self.api.reset_at.return_value = AT
