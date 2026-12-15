@@ -1,13 +1,13 @@
 # CodeRabbit coverage pilot
 
-Keep drafts quiet. Once a PR is ready, [CodeRabbit](../../.coderabbit.yaml) reviews it against its target branch, including a parent PR in a stack. Batch small fixes into one push. Reviews continue after five pushes.
+Keep drafts quiet. Once a PR is ready, [CodeRabbit](../../.coderabbit.yaml) reviews it once against its target branch, including a parent PR in a stack. Later pushes get a review only on request. After the last push of a round, comment `@coderabbitai review` on its own line. Batch fixes so that each round needs one review.
 
 ## Before merging
 
 Authors and agents must [verify coverage locally](#verify-locally) for the current head and target of every layer. **CodeRabbit coverage (pilot)** is advisory because a PR can change the workflow itself. It checks live reports only. If a walkthrough was overwritten, the trusted local verifier can also check archived reports. A green checks summary can include a [skipped review](https://docs.coderabbit.ai/pr-reviews/status-check).
 
 - **PASS** means the bot completed a review covering the changes, possibly over several pushes. A verified report with no findings counts. Address or answer findings and resolve the conversations separately.
-- **BLOCKED** means evidence is missing, stale or incomplete. Check the job output. If a GitHub lookup failed, retry verification before requesting another review. If CodeRabbit is still working, wait for it. If rate-limited, wait for capacity. A size limit needs a smaller PR.
+- **BLOCKED** means evidence is missing, stale or incomplete. Check the job output. If a GitHub lookup failed, retry verification before requesting another review. If CodeRabbit is still working, wait for it. If rate-limited, comment `@coderabbitai reviews remaining?`, wait for capacity, then comment `@coderabbitai review`. A size limit needs a smaller PR.
 - If the advisory job reports incomplete live evidence, run the trusted local verifier first. If it confirms coverage from archived reports, record that result. If coverage is still incomplete, request `@coderabbitai full review` on its own line. Re-run verification after the review completes. A rewritten history or changed target needs fresh evidence.
 
 Spore excludes no files from review, so CodeRabbit must cover every changed file. The Rally repository runs the same verifier scripts. Rally's lockfile exception, in [`coverage_policy.py`](coverage_policy.py), never applies to `flwrenn/spore`.
