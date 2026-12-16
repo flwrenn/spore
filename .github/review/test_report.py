@@ -201,3 +201,9 @@ class ReportTest(unittest.TestCase):
         api.get = Mock(return_value={"files": [{}] * 300})
         with self.assertRaises(ValueError):
             api.files(START, END)
+
+
+class RepositoryTest(unittest.TestCase):
+    def test_only_this_repository_can_be_checked(self):
+        with self.assertRaises(ValueError):
+            GitHub("someone/elsewhere", 1)
