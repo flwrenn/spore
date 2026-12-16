@@ -4,22 +4,23 @@ Keep drafts quiet. Agents iterate on a draft and run the repository's checks bef
 
 ## Review routine
 
-[CodeRabbit](../../.coderabbit.yaml) reviews a pull request against its target branch, including a parent PR in a stack, only when asked.
+[CodeRabbit](../../.coderabbit.yaml) reviews a pull request against its target branch, including a parent PR in a stack, only when asked. Every head needs one independent review before merging: CodeRabbit's, or a fallback review when CodeRabbit cannot start.
 
 1. Mark the PR ready and comment `@coderabbitai review` on its own line.
-2. Fix every finding in one push, then comment `@coderabbitai review` again. Repeat only if that review finds more.
-3. Before merging, [verify coverage locally](#verify-locally) for the current head and target.
+2. If CodeRabbit starts, fix every finding in one push, then request a review of the new changes the same way.
+3. If CodeRabbit cannot start, use a [fallback review](#when-coderabbit-cannot-keep-up) instead of waiting.
+4. Before merging, [verify coverage locally](#verify-locally) for the current head and target, or confirm that a fallback review covers that head.
 
-CodeRabbit's open-source plan allows one review per rolling hour in each repository for pull requests opened by the same account. Agents open pull requests as the owner, so they share that hour. CodeRabbit does not queue a refused request. Comment `@coderabbitai reviews remaining?` to see when the next review frees up, then request it again.
+CodeRabbit's open-source plan allows one review per rolling hour in each repository for pull requests opened by the same account. Agents open pull requests as the owner, so they share that hour. CodeRabbit does not queue a refused request. Its reply says when the next review frees up, and `@coderabbitai reviews remaining?` reports the same.
 
 ## When CodeRabbit cannot keep up
 
-A fallback review stands in for CodeRabbit on the current head when CodeRabbit says its next review is more than 2 hours away, or when its review fails. Use the fallback as soon as CodeRabbit gives that wait.
+A fallback review stands in for CodeRabbit on the current head when CodeRabbit has no review available, or when its review fails.
 
 1. Post CodeRabbit's reply that gives the wait, or a link to the failed check, on the PR.
-2. Ask one fresh reviewer to review the whole PR diff against its target. The reviewer is a person who did not write the change, or an agent from a different model vendor than the one that wrote it.
-3. Post the findings on the PR in a comment that starts with `Fallback review` and names the reviewed head SHA. Fix or answer each finding and resolve the conversations.
-4. A later push needs a new review: CodeRabbit's if one is free within 2 hours, otherwise another fallback review of the new changes.
+2. Run the fallback review. Reviewers from several model providers try to break the change, and only findings proven by a run count. The owner's agents use the `interrogate` skill for this. A contributor who cannot run such a review comments `/fallback-review` on its own line, and the owner starts one.
+3. Post the result on the PR in a comment that starts with `Fallback review` and names the reviewed head SHA. Give each verified finding its fix or answer, and resolve the conversations.
+4. A later push needs a review of its new changes: CodeRabbit's if it can start, otherwise another fallback review.
 
 For that head, the posted fallback review stands in for a coverage **PASS**, and the coverage check keeps reporting **BLOCKED**. The rest of [Before merging](#before-merging) still applies.
 
