@@ -7,22 +7,22 @@ Keep drafts quiet. Agents iterate on a draft and run the repository's checks bef
 [CodeRabbit](../../.coderabbit.yaml) reviews a pull request against its target branch, including a parent PR in a stack, only when asked. Every head needs one independent review before merging: CodeRabbit's, or a fallback review when CodeRabbit cannot start.
 
 1. Mark the PR ready and comment `@coderabbitai review` on its own line.
-2. If CodeRabbit starts, fix every finding in one push, then request a review of the new changes the same way.
+2. If CodeRabbit starts, fix or answer each finding, batching fixes into one push. Then request a review of the new changes the same way. If the PR's last review was a fallback review, request `@coderabbitai full review` instead, because the verifier cannot see a fallback's coverage.
 3. If CodeRabbit cannot start, use a [fallback review](#when-coderabbit-cannot-keep-up) instead of waiting.
 4. Before merging, [verify coverage locally](#verify-locally) for the current head and target, or confirm that a fallback review covers that head.
 
-CodeRabbit's open-source plan allows one review per rolling hour in each repository for pull requests opened by the same account. Agents open pull requests as the owner, so they share that hour. CodeRabbit does not queue a refused request. Its reply says when the next review frees up, and `@coderabbitai reviews remaining?` reports the same.
+CodeRabbit's open-source plan allows one review per rolling hour in each repository for pull requests opened by the same account. Agents open pull requests as the owner, so they share that hour. CodeRabbit does not queue a refused request. It edits its summary comment on the PR to say when the next review frees up, and `@coderabbitai reviews remaining?` answers with the same wait.
 
 ## When CodeRabbit cannot keep up
 
 A fallback review stands in for CodeRabbit on the current head when CodeRabbit has no review available, or when its review fails.
 
-1. Post CodeRabbit's reply that gives the wait, or a link to the failed check, on the PR.
-2. Run the fallback review on every change since the last head with a coverage **PASS**, or on the whole PR diff if no head has one. Reviewers from several model providers try to break the change, and only findings proven by a run count. The owner's agents use the `interrogate` skill for this. A contributor who cannot run such a review comments `/fallback-review` on its own line, and the owner starts one.
+1. Post CodeRabbit's stated wait on the PR, quoted from its summary comment or its answer to `@coderabbitai reviews remaining?`, or link the failed check.
+2. Run the fallback review on the whole PR diff, from the merge base to the head. Reviewers from several model providers try to break the change, and only findings proven by a run count. The owner's agents use the `interrogate` skill for this. A contributor who cannot run such a review comments `/fallback-review` on its own line, and the owner starts one.
 3. Post the result on the PR in a comment that starts with `Fallback review` and names the reviewed head SHA, the target branch and the merge base SHA. Give each verified finding its fix or answer, and resolve the conversations.
-4. A later push needs a review of its new changes: CodeRabbit's if it can start, otherwise another fallback review. A head counts as covered only when the reviews since the last **PASS** cover every change up to it.
+4. A later push needs a new review: `@coderabbitai full review` if CodeRabbit can start, otherwise another fallback review of the whole PR diff.
 
-For that head, the posted fallback review stands in for a coverage **PASS**, and the coverage check keeps reporting **BLOCKED**. It stays valid while the PR's head, target branch and merge base match the ones it names. A rebase, a merge of the target into the PR or a new target needs a fresh review of the whole PR diff. The rest of [Before merging](#before-merging) still applies.
+For that head, the posted fallback review stands in for a coverage **PASS**, and the coverage check keeps reporting **BLOCKED**. It stays valid while the PR's head, target branch and merge base match the ones it names. The rest of [Before merging](#before-merging) still applies.
 
 ## Before merging
 
@@ -74,7 +74,7 @@ If a live report disappears, the trusted local verifier checks each saved report
 
 Collection began when this workflow reached [the default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment) in [#26](https://github.com/flwrenn/spore/pull/26). It cannot recover reports overwritten before then. The verifier looks for up to 25 matching runs in the latest 1,000 successful comment workflows on `main`. If evidence is missing or expired, request a full review and rerun the check. For a paused review, use `@coderabbitai resume` first.
 
-The read-only job waits up to 30 minutes. A push without a requested review usually ends **BLOCKED**, because no review follows it. Rerun the job after the requested review finishes. Before requiring the check on `main`, ensure that a PR cannot weaken the workflow or policy that checks it.
+The read-only job ends once CodeRabbit's check for the head completes. A push nobody requested a review for ends **BLOCKED** within a minute, because CodeRabbit marks it skipped. Rerun the job after the requested review finishes. Before requiring the check on `main`, ensure that a PR cannot weaken the workflow or policy that checks it.
 
 ## Confirm archive recovery after rollout
 
