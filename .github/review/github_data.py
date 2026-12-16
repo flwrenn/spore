@@ -6,6 +6,9 @@ from functools import cache
 from urllib.parse import quote, urlsplit
 
 
+REPO = "flwrenn/spore"
+
+
 @dataclass(frozen=True)
 class Revision:
     head: str

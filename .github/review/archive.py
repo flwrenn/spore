@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
 
-from coverage_policy import EXCLUSIONS
-from evidence import LockSkip, Review, is_bot, parse_evidence, valid_time
+from evidence import is_bot, parse_review, valid_time
+from github_data import REPO
 
 
 PREFIX = "CodeRabbit-v1 "
@@ -33,17 +33,13 @@ class ArchivedReview:
 def capture(event):
     issue, comment = event["issue"], event["comment"]
     repo = event["repository"]["full_name"]
-    if (repo not in EXCLUSIONS or event["action"] not in ("created", "edited") or not issue.get("pull_request")
+    if (repo != REPO or event["action"] not in ("created", "edited") or not issue.get("pull_request")
             or not is_bot(event.get("sender")) or "commit_id" in comment):
         return None
-    record = parse_evidence(comment, repo)
+    record = parse_review(comment)
     if not record:
         return None
-    start = digest = None
-    if isinstance(record, Review):
-        start = record.start
-        digest = path_digest(record.paths)
-    data = [repo, issue["number"], record.at, start, record.end, digest]
+    data = [repo, issue["number"], record.at, record.start, record.end, path_digest(record.paths)]
     return PREFIX + base64.b64encode(json.dumps(data, separators=(",", ":")).encode()).decode()
 
 
@@ -58,8 +54,6 @@ def decode(message, api):
     if (repo != api.repo or type(number) is not int or number != api.number
             or not valid_time(at) or not isinstance(end, str) or not re.fullmatch("[0-9a-f]{40}", end)):
         return None
-    if start is None and digest is None and repo == "flwrenn/rally":
-        return LockSkip(end, at)
     if (not isinstance(start, str) or not re.fullmatch("[0-9a-f]{40}", start) or start == end
             or not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest)):
         return None

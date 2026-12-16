@@ -1,21 +1,23 @@
+import base64
+import json
 import subprocess
 import unittest
 from unittest.mock import Mock
 
-from archive import capture
+from archive import PREFIX, capture
 from github_data import GitHub
 from report import report
 from test_evidence import BOT, CLEAN, END, START
-from test_report import FILTER_SKIP, REVISION, RUN
+from test_report import REVISION, RUN
 
 
 MIDDLE = "c" * 40
 FIRST = dict(CLEAN, body=CLEAN["body"].replace(END, MIDDLE))
 LATEST = dict(CLEAN, body=CLEAN["body"].replace(START, MIDDLE))
-REPO = {"full_name": "flwrenn/rally"}
+REPO = {"full_name": "flwrenn/spore"}
 EVENT = {
     "action": "edited", "sender": BOT, "repository": REPO, "comment": FIRST,
-    "issue": {"number": 1, "pull_request": {"url": "https://api.github.com/repos/flwrenn/rally/pulls/1"}},
+    "issue": {"number": 1, "pull_request": {"url": "https://api.github.com/repos/flwrenn/spore/pulls/1"}},
 }
 WORKFLOW = {
     "id": 40, "event": "issue_comment", "head_branch": "main", "head_sha": START,
@@ -26,13 +28,13 @@ WORKFLOW = {
 JOB = {
     "run_id": 40, "head_sha": START, "name": "Archive CodeRabbit evidence",
     "status": "completed", "conclusion": "success",
-    "check_run_url": "https://api.github.com/repos/flwrenn/rally/check-runs/51",
+    "check_run_url": "https://api.github.com/repos/flwrenn/spore/check-runs/51",
 }
 
 
 class ArchiveTest(unittest.TestCase):
     def setUp(self):
-        self.api = GitHub("flwrenn/rally", 1)
+        self.api = GitHub("flwrenn/spore", 1)
         self.api.revision = Mock(return_value=REVISION)
         self.api.reset_at = Mock(return_value="")
         self.api.history = Mock(return_value=(START, [MIDDLE, END]))
@@ -88,16 +90,16 @@ class ArchiveTest(unittest.TestCase):
         self.assertTrue(report(self.api, archive_only=True)[0])
 
     def test_archived_mixed_review_must_include_the_lockfile(self):
-        mixed = {"a.py", "docs/two words.md", "pnpm-lock.yaml"}
+        mixed = {"a.py", "docs/two words.md", "go.sum"}
         self.api.files.side_effect = lambda a, b: mixed if b == MIDDLE else {"a.py"}
         self.assertFalse(report(self.api)[0])
         body = FIRST["body"].replace("processing: 2", "processing: 3")
-        body = body.replace("* `a.py`", "* `a.py`\n* `pnpm-lock.yaml`")
+        body = body.replace("* `a.py`", "* `a.py`\n* `go.sum`")
         self.annotations[0]["message"] = capture(dict(EVENT, comment=dict(FIRST, body=body)))
         self.assertTrue(report(self.api)[0])
 
     def test_large_review_survives_the_runner_notice_limit_and_still_checks_every_path(self):
-        paths = {f"packages/engine/src/scenarios/training-week-{n}.py" for n in range(100)}
+        paths = {f"internal/controller/testdata/restart-inventory-{n}.json" for n in range(100)}
         listing = "\n".join(f"* `{path}`" for path in sorted(paths, reverse=True))
         body = FIRST["body"].replace("processing: 2", f"processing: {len(paths)}")
         body = body.replace("* `a.py`\n* `docs/two words.md`", listing)
@@ -115,7 +117,8 @@ class ArchiveTest(unittest.TestCase):
         skipped = FIRST["body"].replace("<!-- recent_review_end -->", "Files skipped<!-- recent_review_end -->")
         for change in (dict(sender={"id": 9}), dict(issue={"number": 1}), dict(action="deleted"),
                        dict(comment=dict(FIRST, user={"id": 9})), dict(comment=dict(FIRST, body=skipped)),
-                       dict(comment=dict(FIRST, body=FIRST["body"] + pending))):
+                       dict(comment=dict(FIRST, body=FIRST["body"] + pending)),
+                       dict(repository={"full_name": "someone/elsewhere"})):
             self.assertIsNone(capture(dict(EVENT, **change)))
 
     def test_match_can_be_on_a_later_page(self):
@@ -165,10 +168,12 @@ class ArchiveTest(unittest.TestCase):
             self.assertFalse(report(self.api)[0])
 
     def test_damaged_foreign_or_incomplete_notices_cannot_restore_coverage(self):
+        elsewhere = json.loads(base64.b64decode(capture(EVENT).removeprefix(PREFIX)))
+        elsewhere[0] = "someone/elsewhere"
         for message in (
             "CodeRabbit-v1 %%%", "CodeRabbit-v2 future",
             capture(dict(EVENT, issue=dict(EVENT["issue"], number=2))),
-            capture(dict(EVENT, repository={"full_name": "flwrenn/spore"})),
+            PREFIX + base64.b64encode(json.dumps(elsewhere).encode()).decode(),
             capture(dict(EVENT, comment=dict(FIRST, updated_at="2026-03-04T06:09:00Z"))),
             capture(dict(EVENT, comment=dict(FIRST, body=FIRST["body"].replace("a.py", "b.py")))),
         ):
@@ -184,16 +189,4 @@ class ArchiveTest(unittest.TestCase):
         self.checks[1] = dict(original, started_at="2026-03-04T06:00:00Z")
         self.assertTrue(report(self.api)[0])
         self.api.reset_at.return_value = "2026-03-04T06:05:00Z"
-        self.assertFalse(report(self.api)[0])
-
-    def test_archived_skip_needs_matching_path_filter_check_and_lockfile_diff(self):
-        skip = dict(CLEAN, body=FILTER_SKIP.replace(END, MIDDLE))
-        self.annotations[0]["message"] = capture(dict(EVENT, comment=skip))
-        title = "Path filters excluded 1 file from this review"
-        self.checks[1] = dict(self.checks[1], conclusion="skipped",
-                              output={"title": title, "summary": f"Result: Skipped - {title}"})
-        self.assertFalse(report(self.api)[0])
-        self.api.files.side_effect = lambda a, b: {"pnpm-lock.yaml"} if b == MIDDLE else {"a.py"}
-        self.assertTrue(report(self.api)[0])
-        self.checks[1]["output"]["title"] = "No files to review"
         self.assertFalse(report(self.api)[0])

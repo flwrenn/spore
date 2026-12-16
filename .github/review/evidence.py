@@ -1,4 +1,4 @@
-"""Extract a CodeRabbit review range or a confirmed root lockfile exclusion."""
+"""Extract a CodeRabbit review range."""
 
 import json
 import re
@@ -15,12 +15,6 @@ class Review:
 
     def covers(self, required):
         return required <= self.paths
-
-
-@dataclass(frozen=True)
-class LockSkip:
-    end: str
-    at: str
 
 
 RANGE = re.compile(
@@ -82,29 +76,6 @@ def valid_time(at):
     return True
 
 
-def lock_skip(record: dict, repo: str) -> LockSkip | None:
-    body = _bot_body(record)
-    if not body or "commit_id" in record:
-        return None
-    at = record.get("updated_at")
-    if not valid_time(at):
-        return None
-    start = "<!-- This is an auto-generated comment: skip review by coderabbit.ai -->"
-    end = "<!-- end of auto-generated comment: skip review by coderabbit.ai -->"
-    if body.count(start) != 1 or body.count(end) != 1:
-        return None
-    section = body.partition(end)[0].partition(start)[2]
-    if ("> Review was skipped due to path filters\n" not in section
-            or "Files ignored due to path filters: 1</strong>" not in section
-            or "\n> * `pnpm-lock.yaml` is excluded by `!" not in section):
-        return None
-    commits = re.findall(
-        r"^> - \*\*Commit\*\*: \[[0-9a-f]+\]\(<https://github\.com/"
-        + re.escape(repo) + r"/commit/([0-9a-f]{40})>\)$", section, re.MULTILINE
-    )
-    return LockSkip(commits[0], at) if len(commits) == 1 else None
-
-
 def parse_review(record: dict) -> Review | None:
     body = _bot_body(record)
     if not body:
@@ -135,9 +106,3 @@ def parse_review(record: dict) -> Review | None:
     if not valid_time(at):
         return None
     return Review(start, end, frozenset(paths), at)
-
-
-def parse_evidence(record: dict, repo: str) -> Review | LockSkip | None:
-    if repo == "flwrenn/rally" and (skip := lock_skip(record, repo)):
-        return skip
-    return parse_review(record)
