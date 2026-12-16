@@ -1,13 +1,34 @@
 # CodeRabbit coverage pilot
 
-Keep drafts quiet. Once a PR is ready, [CodeRabbit](../../.coderabbit.yaml) reviews it once against its target branch, including a parent PR in a stack. Later pushes get a review only on request. After the last push of a round, comment `@coderabbitai review` on its own line. Batch fixes so that each round needs one review.
+Keep drafts quiet. Agents iterate on a draft and run the repository's checks before marking it ready.
+
+## Review routine
+
+Rally and Spore follow the same routine. [CodeRabbit](../../.coderabbit.yaml) reviews a pull request against its target branch, including a parent PR in a stack, only when asked.
+
+1. Mark the PR ready and comment `@coderabbitai review` on its own line.
+2. Fix every finding in one push, then comment `@coderabbitai review` again. Repeat only if that review finds more.
+3. Before merging, [verify coverage locally](#verify-locally) for the current head and target.
+
+CodeRabbit's open-source plan allows one review per rolling hour in each repository for pull requests opened by the same account. Agents open pull requests as the owner, so they share that hour. CodeRabbit does not queue a refused request. Comment `@coderabbitai reviews remaining?` to see when the next review frees up, then request it again.
+
+## When CodeRabbit cannot keep up
+
+A fallback review stands in for CodeRabbit on the current head when CodeRabbit says its next review is more than 2 hours away, or when its review fails. Use the fallback as soon as CodeRabbit gives that wait. Never use it for a shorter wait.
+
+1. Post CodeRabbit's reply that gives the wait, or a link to the failed check, on the PR.
+2. Ask one fresh reviewer to review the whole PR diff against its target. The reviewer is a person who did not write the change, or an agent from a different model vendor than the one that wrote it.
+3. Post the findings on the PR in a comment that starts with `Fallback review` and names the reviewed head SHA. Fix or answer each finding and resolve the conversations.
+4. A later push needs a new review: CodeRabbit's if one is free within 2 hours, otherwise another fallback review of the new changes.
+
+For that head, the posted fallback review stands in for a coverage **PASS**, and the coverage check keeps reporting **BLOCKED**. The rest of [Before merging](#before-merging) still applies.
 
 ## Before merging
 
 Authors and agents must [verify coverage locally](#verify-locally) for the current head and target of every layer. **CodeRabbit coverage (pilot)** is advisory because a PR can change the workflow itself. It checks live reports only. If a walkthrough was overwritten, the trusted local verifier can also check archived reports. A green checks summary can include a [skipped review](https://docs.coderabbit.ai/pr-reviews/status-check).
 
 - **PASS** means the bot completed a review covering the changes, possibly over several pushes. A verified report with no findings counts. Address or answer findings and resolve the conversations separately.
-- **BLOCKED** means evidence is missing, stale or incomplete. Check the job output. If a GitHub lookup failed, retry verification before requesting another review. If CodeRabbit is still working, wait for it. If rate-limited, comment `@coderabbitai reviews remaining?`, wait for capacity, then comment `@coderabbitai review`. A size limit needs a smaller PR.
+- **BLOCKED** means evidence is missing, stale or incomplete. Check the job output. If a GitHub lookup failed, retry verification before requesting another review. If the head has no review, comment `@coderabbitai review`. If CodeRabbit is still working, wait for it. If it is rate-limited or its review failed, follow [When CodeRabbit cannot keep up](#when-coderabbit-cannot-keep-up). A size limit needs a smaller PR.
 - If the advisory job reports incomplete live evidence, run the trusted local verifier first. If it confirms coverage from archived reports, record that result. If coverage is still incomplete, request `@coderabbitai full review` on its own line. Re-run verification after the review completes. A rewritten history or changed target needs fresh evidence.
 
 Spore excludes no files from review, so CodeRabbit must cover every changed file. The Rally repository runs the same verifier scripts. Rally's lockfile exception, in [`coverage_policy.py`](coverage_policy.py), never applies to `flwrenn/spore`.
@@ -52,11 +73,11 @@ If a live report disappears, the trusted local verifier checks each saved report
 
 Collection began when this workflow reached [the default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment) in [#26](https://github.com/flwrenn/spore/pull/26). It cannot recover reports overwritten before then. The verifier looks for up to 25 matching runs in the latest 1,000 successful comment workflows on `main`. If evidence is missing or expired, request a full review and rerun the check. For a paused review, use `@coderabbitai resume` first.
 
-The read-only job waits up to 30 minutes. If a review finishes later, rerun the job. Before requiring the check on `main`, ensure that a PR cannot weaken the workflow or policy that checks it.
+The read-only job waits up to 30 minutes. A push without a requested review usually ends **BLOCKED**, because no review follows it. Rerun the job after the requested review finishes. Before requiring the check on `main`, ensure that a PR cannot weaken the workflow or policy that checks it.
 
 ## Confirm archive recovery after rollout
 
 1. Use a ready PR whose first clean review appears only in the walkthrough. Wait for **Archive CodeRabbit evidence** to finish, then require a local `--archive-only` **PASS** for that PR and revision before pushing a second change.
-2. Wait for the incremental review to replace the first report in the walkthrough. Keep the PR, head SHA, target branch, target SHA and trusted checkout fixed for the following checks.
+2. Push a second change, comment `@coderabbitai review` and wait for that review to replace the first report in the walkthrough. Keep the PR, head SHA, target branch, target SHA and trusted checkout fixed for the following checks.
 3. Add `--live-only` to the [local `report.py` command](#verify-locally). Continue only if it returns **BLOCKED** with `Live review evidence is incomplete`. A live **PASS** means the archive was unnecessary.
 4. Repeat without `--live-only` and require **PASS**. Repeat with `--live-only` to confirm the same incomplete result. If the reports or either branch changed during the test, start over.
