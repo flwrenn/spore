@@ -23,6 +23,8 @@ class UnverifiableRange(ValueError):
 
 class GitHub:
     def __init__(self, repo: str, number: int):
+        if repo != REPO:
+            raise ValueError(f"this verifier checks only {REPO}")
         self.repo = repo
         self.number = number
 
