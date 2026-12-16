@@ -60,3 +60,4 @@ The read-only job waits up to 30 minutes. If a review finishes later, rerun the 
 2. Wait for the incremental review to replace the first report in the walkthrough. Keep the PR, head SHA, target branch, target SHA and trusted checkout fixed for the following checks.
 3. Add `--live-only` to the [local `report.py` command](#verify-locally). Continue only if it returns **BLOCKED** with `Live review evidence is incomplete`. A live **PASS** means the archive was unnecessary.
 4. Repeat without `--live-only` and require **PASS**. Repeat with `--live-only` to confirm the same incomplete result. If the reports or either branch changed during the test, start over.
+5. Rerun **CodeRabbit coverage (pilot)** on that revision. Require **PASS** in the job summary with the same head and target SHAs as the local verifier.
