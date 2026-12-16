@@ -2,14 +2,6 @@
 
 Keep drafts quiet. Once a PR is ready, [CodeRabbit](../../.coderabbit.yaml) reviews it once against its target branch, including a parent PR in a stack. Later pushes get a review only on request. After the last push of a round, comment `@coderabbitai review` on its own line. Batch fixes so that each round needs one review.
 
-## Approval gate
-
-CodeRabbit approves a PR after it reviews the latest commit and every blocking thread is resolved. The `Protect main` ruleset requires one approval, dismisses approvals when new commits arrive, requires resolved conversations and has an empty bypass list. After a new push, request another review before merging. Authors cannot approve with `@coderabbitai approve`, because [`.coderabbit.yaml`](../../.coderabbit.yaml) sets `allow_author_approval: false`.
-
-Keep CodeRabbit's **Configuration source** for this repository at **Default branch**, with **Allow configuration changes from trusted PRs** turned off. A PR then cannot loosen these settings for its own review, and changes to `.coderabbit.yaml` take effect after they merge. Only CodeRabbit organization admins can change this setting.
-
-An approval shows that CodeRabbit reviewed the latest changes. It does not show that every changed file was reviewed, so the coverage check below still applies.
-
 ## Before merging
 
 Authors and agents must [verify coverage locally](#verify-locally) for the current head and target of every layer. **CodeRabbit coverage (pilot)** is advisory because a PR can change the workflow itself. It checks live reports only. If a walkthrough was overwritten, the trusted local verifier can also check archived reports. A green checks summary can include a [skipped review](https://docs.coderabbit.ai/pr-reviews/status-check).
