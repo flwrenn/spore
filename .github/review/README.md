@@ -15,11 +15,11 @@ CodeRabbit's open-source plan allows one review per rolling hour in each reposit
 
 ## When CodeRabbit cannot keep up
 
-A fallback review stands in for CodeRabbit on the current head when CodeRabbit has no review available, when its review fails, or when a review request gets no response within 15 minutes.
+A fallback review stands in for CodeRabbit on the current head when CodeRabbit has no review available, when its review fails, or when a review request for that head gets no response within 15 minutes.
 
-1. On the PR, post CodeRabbit's stated wait, quoted from its summary comment or its answer to `@coderabbitai reviews remaining?`. Or link the failed check, or link the review request that got no response within 15 minutes.
+1. On the PR, post CodeRabbit's stated wait, quoted from its summary comment or its answer to `@coderabbitai reviews remaining?`. Or link the failed check, or link this head's review request that got no response within 15 minutes. Each request supports one fallback only.
 2. Run the fallback review on the whole PR diff, from the merge base to the head. Reviewers from several model providers try to break the change, and only findings proven by a run count. The owner's agents use the `interrogate` skill for this. A contributor who cannot run such a review comments `/fallback-review` on its own line, and the owner starts one.
-3. Post the result on the PR in a comment that starts with `Fallback review` and names the reviewed head SHA, the target branch and the merge base SHA. Give each verified finding its fix or answer, and resolve the conversations.
+3. Post the result on the PR in a comment that starts with `Fallback review` and names the reviewed head SHA, the target branch and the merge base SHA. It counts only when the repository owner or an account with write access posts it. Give each verified finding its fix or answer, and resolve the conversations.
 4. A later push needs a new review: `@coderabbitai full review` if CodeRabbit can start, otherwise another fallback review of the whole PR diff.
 
 For that head, the posted fallback review stands in for a coverage **PASS**, and the coverage check keeps reporting **BLOCKED**. It stays valid while the PR's head, target branch and merge base match the ones it names, and the PR's timeline shows no retarget or force push after the comment. The rest of [Before merging](#before-merging) still applies.
@@ -57,7 +57,7 @@ Proceed only if the target permits an immediate merge and the PR has no pending 
 GitHub's [merge API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request) can pin only the PR head. Retargeting the PR or rewriting its history invalidates the review even if someone restores the original branch and commit.
 
 1. Before final verification, coordinate with everyone who can push to either branch or retarget the PR, including automation. Pause all updates to the PR head and the target branch, including force pushes, and keep the target fixed until GitHub confirms the merge result. Stop if you cannot maintain that pause.
-2. Require a fresh local **PASS** for the intended target branch and both SHAs. For a head covered by a [fallback review](#when-coderabbit-cannot-keep-up), confirm instead that the PR's head, target branch and merge base still match the ones the `Fallback review` comment names, and that the PR's timeline shows no retarget or force push after that comment. Recheck the target name and both branch tips immediately before submitting. If either branch changed or the PR was retargeted, stop and verify again, even if the current values match.
+2. Require a fresh local **PASS** for the intended target branch and both SHAs. For a head covered by a [fallback review](#when-coderabbit-cannot-keep-up), confirm instead that the PR's head, target branch and merge base still match the ones the `Fallback review` comment names, that the owner or an account with write access posted it, and that the PR's timeline shows no retarget or force push after that comment. Recheck the target name and both branch tips immediately before submitting. If either branch changed or the PR was retargeted, stop and verify again, even if the current values match.
 3. For an authorized direct merge, pin the verified head with `expectedHeadSha` in T3 or `--match-head-commit` in GitHub CLI. Keep auto-merge off. If the result is uncertain, check the PR's state before releasing the pause or retrying.
 
 ## How the pilot checks coverage
