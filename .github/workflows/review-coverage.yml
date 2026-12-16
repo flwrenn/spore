@@ -29,6 +29,7 @@ jobs:
     name: CodeRabbit coverage (pilot)
     if: github.event.pull_request.draft == false
     permissions:
+      actions: read
       contents: read
       pull-requests: read
       checks: read
@@ -49,4 +50,4 @@ jobs:
         run: |
           set -o pipefail
           python3 -B .github/review/report.py "$GITHUB_REPOSITORY" "$PR" \
-            --live-only --head "$HEAD_SHA" --target="$TARGET" --wait 1800 | tee -a "$GITHUB_STEP_SUMMARY"
+            --head "$HEAD_SHA" --target="$TARGET" --wait 1800 | tee -a "$GITHUB_STEP_SUMMARY"
