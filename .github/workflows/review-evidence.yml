@@ -15,8 +15,7 @@ jobs:
       github.ref == 'refs/heads/main' && github.event.issue.pull_request &&
       github.event.sender.id == 136622811 && github.event.comment.user.id == 136622811 &&
       !contains(github.event.comment.body, '<!-- This is an auto-generated comment: review in progress by coderabbit.ai -->') &&
-      (contains(github.event.comment.body, '<!-- recent_review_start -->') ||
-       contains(github.event.comment.body, 'Review was skipped due to path filters'))
+      contains(github.event.comment.body, '<!-- recent_review_start -->')
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:

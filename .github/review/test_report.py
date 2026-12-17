@@ -13,13 +13,13 @@ FILTER_SKIP = GENERATED + f"""
 <!-- This is an auto-generated comment: skip review by coderabbit.ai -->
 > Review was skipped due to path filters
 > <summary><strong>Files ignored due to path filters: 1</strong></summary>
-> * `pnpm-lock.yaml` is excluded by `!**/pnpm-lock.yaml`
-> - **Commit**: [{END[:7]}](<https://github.com/flwrenn/rally/commit/{END}>)
+> * `go.sum` is excluded by `!**/go.sum`
+> - **Commit**: [{END[:7]}](<https://github.com/flwrenn/spore/commit/{END}>)
 <!-- end of auto-generated comment: skip review by coderabbit.ai -->"""
 RUN = {
     "name": "CodeRabbit", "id": 10, "head_sha": END,
     "app": {"id": 347564}, "status": "completed", "conclusion": "success",
-    "details_url": "https://app.coderabbit.ai/change-stack/flwrenn/rally/pull/1?scope=example",
+    "details_url": "https://app.coderabbit.ai/change-stack/flwrenn/spore/pull/1?scope=example",
     "started_at": "2026-03-04T06:06:00Z", "completed_at": "2026-03-04T06:08:00Z",
     "output": {"title": "Finished", "summary": "Result: Success - Review completed\n"},
 }
@@ -27,7 +27,7 @@ RUN = {
 
 class ReportTest(unittest.TestCase):
     def setUp(self):
-        self.api = GitHub("flwrenn/rally", 1)
+        self.api = GitHub("flwrenn/spore", 1)
         self.api.revision = Mock(return_value=REVISION)
         self.api.reset_at = Mock(return_value="")
         self.api.get = Mock(return_value=[{"check_runs": [RUN]}])
@@ -61,32 +61,15 @@ class ReportTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("incomplete coverage", reason)
 
-    def test_even_a_lockfile_only_change_needs_a_path_skip(self):
-        self.api.files.return_value = {"pnpm-lock.yaml"}
-        self.api.reports.return_value = []
-        for reason in ("No files to review", "Review paused", "Too many files to review", "Review skipped"):
+    def test_no_skipped_review_passes_even_for_a_lockfile_only_change(self):
+        self.api.files.return_value = {"go.sum"}
+        self.api.reports.return_value = [dict(CLEAN, body=FILTER_SKIP)]
+        for reason in ("No files to review", "Review paused", "Too many files to review", "Review skipped",
+                       "Path filters excluded 1 file from this review"):
             output = {"title": reason, "summary": f"Result: Skipped - {reason}\n"}
             skip = dict(RUN, conclusion="skipped", output=output)
             self.api.get.return_value = [{"check_runs": [skip]}]
             self.assertFalse(report(self.api)[0])
-
-    def test_only_a_matching_bot_exclusion_can_explain_a_path_filter_check(self):
-        self.api.files.return_value = {"pnpm-lock.yaml"}
-        reason = "Path filters excluded 1 file from this review"
-        output = {"title": reason, "summary": f"Result: Skipped - {reason}\n"}
-        skip = dict(RUN, conclusion="skipped", output=output)
-        self.api.get.return_value = [{"check_runs": [skip]}]
-        comment = dict(CLEAN, body=FILTER_SKIP)
-        self.api.reports.return_value = [comment]
-        self.assertTrue(report(self.api)[0])
-        for records in ([], [dict(comment, user={"id": 1})],
-                        [dict(comment, body=FILTER_SKIP.replace(END, START))],
-                        [dict(comment, body=FILTER_SKIP.replace("pnpm-", "nested/pnpm-"))]):
-            self.api.reports.return_value = records
-            self.assertFalse(report(self.api)[0])
-        self.api.reports.return_value = [comment]
-        output["summary"] = "Result: Skipped - Review rate limited\n"
-        self.assertFalse(report(self.api)[0])
 
     def test_files_selected_but_explicitly_skipped_do_not_count(self):
         skipped = """
@@ -214,7 +197,13 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(api.revision().base, START)
 
     def test_truncated_compare_is_not_evidence(self):
-        api = GitHub("flwrenn/rally", 1)
+        api = GitHub("flwrenn/spore", 1)
         api.get = Mock(return_value={"files": [{}] * 300})
         with self.assertRaises(ValueError):
             api.files(START, END)
+
+
+class RepositoryTest(unittest.TestCase):
+    def test_only_this_repository_can_be_checked(self):
+        with self.assertRaises(ValueError):
+            GitHub("someone/elsewhere", 1)
