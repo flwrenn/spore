@@ -92,6 +92,18 @@ func TestOfflineTrace(t *testing.T) {
 	})
 }
 
+func TestReconnectTrace(t *testing.T) {
+	const path = "../../examples/reconnect.events"
+	checkTrace(t, path, []string{
+		"enqueue A1 alice web -> A1", "enqueue A2 alice web -> A2",
+		"cleanup A1 ok -> B1", "cleanup A2 ok -> B2",
+		"cleanup B1 ok -> A3", "cleanup B2 ok -> B3",
+		"cleanup A3 ok -> A4", "cleanup B3 ok -> B4",
+		"cleanup A4 ok -> A5", "cleanup B4 ok -> B5",
+	})
+	checkRestartAtEveryEventBoundary(t, path)
+}
+
 func startHistory(frames []frame) []string {
 	var starts []string
 	for _, f := range frames {

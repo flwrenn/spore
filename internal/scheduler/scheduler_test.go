@@ -150,6 +150,32 @@ func TestOfflineOwnerWaitsThenRejoinsRotation(t *testing.T) {
 	expect(t, "after reconnect", drain(t, s), "A1 B2")
 }
 
+func TestReconnectSharesSlotsInOneDispatch(t *testing.T) {
+	s := New(2)
+	enqueue(t, s,
+		Job{"A1", "a", "web"}, Job{"A2", "a", "web"}, Job{"A3", "a", "web"}, Job{"A4", "a", "web"},
+	)
+	expect(t, "initial starts", ids(s.Dispatch()), "A1 A2")
+	enqueue(t, s,
+		Job{"B1", "b", "api"}, Job{"B2", "b", "api"}, Job{"B3", "b", "api"}, Job{"B4", "b", "api"},
+	)
+	ok(t, s.SetOnline("a", false))
+	expect(t, "after disconnect", activeIDs(s), "A1:running A2:running")
+	complete(t, s, "A1")
+	complete(t, s, "A2")
+	expect(t, "offline starts", ids(s.Dispatch()), "B1 B2")
+	expect(t, "still queued", ids(s.Snapshot().Waiting), "A3 A4 B3 B4")
+
+	ok(t, s.SetOnline("a", true))
+	expect(t, "reconnect with full slots", ids(s.Dispatch()), "")
+	complete(t, s, "B1")
+	complete(t, s, "B2")
+	expect(t, "first batch after reconnect", ids(s.Dispatch()), "A3 B3")
+	complete(t, s, "A3")
+	complete(t, s, "B3")
+	expect(t, "second batch", ids(s.Dispatch()), "A4 B4")
+}
+
 func TestOnlyOfflineOwnersLeaveSlotsIdle(t *testing.T) {
 	s := New(2)
 	ok(t, s.SetOnline("a", false))

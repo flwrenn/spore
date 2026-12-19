@@ -203,6 +203,40 @@ func TestPauseAndRotationSurviveRestart(t *testing.T) {
 	}
 }
 
+func TestReconnectWhilePaused(t *testing.T) {
+	h := new(host)
+	c, path := create(t, h)
+	want := []hosts.AttemptID{"A1", "B1", "A2", "B2", "A3", "B3"}
+	apply(t, c, "enqueue A1 alice web", "boot A1 ok",
+		"enqueue B1 bob api", "enqueue B2 bob api", "enqueue B3 bob api",
+		"enqueue A2 alice web", "enqueue A3 alice web",
+		"offline alice", "finish A1", "export A1 ok")
+	cleanUp(t, c, h, "A1")
+	apply(t, c, "boot B1 ok", "pause", "online alice", "finish B1", "export B1 ok")
+	cleanUp(t, c, h, "B1")
+
+	c = reopen(t, path, h)
+	s := c.Snapshot()
+	if !s.Paused || len(s.Active) != 0 || len(s.Waiting) != 4 || !slices.Equal(h.requests, want[:2]) {
+		t.Fatalf("paused with a free slot: %+v, requests %v", s, h.requests)
+	}
+	apply(t, c, "resume")
+	for _, attempt := range want[2:] {
+		id := string(attempt)
+		apply(t, c, "boot "+id+" ok", "finish "+id, "export "+id+" ok")
+		cleanUp(t, c, h, attempt)
+	}
+	s = c.Snapshot()
+	if !slices.Equal(h.requests, want) || len(s.Active) != 0 || len(s.Waiting) != 0 || len(s.Completed) != len(want) {
+		t.Fatalf("after resume: %+v, requests %v, want %v", s, h.requests, want)
+	}
+	for _, job := range s.Completed {
+		if job.Outcome != "succeeded" {
+			t.Errorf("%s finished with %s", job.ID, job.Outcome)
+		}
+	}
+}
+
 func TestFailedWritesStopDispatch(t *testing.T) {
 	h := new(host)
 	c, path := create(t, h)
