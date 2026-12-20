@@ -178,12 +178,19 @@ class ReportTest(unittest.TestCase):
         self.assertNotIn("Advisory", report(self.api)[1])
 
     def test_unverified_writers_cannot_supply_a_fallback_or_change_bot_proof(self):
-        self.api.runs = Mock(return_value=[RUN])
+        self.api.runs = Mock(return_value=[AUTO_SKIP])
         self.api.get.side_effect = [{"permission": "read"}, {"permission": "write", "user": OWNER},
                                     subprocess.CalledProcessError(1, "gh")]
         comments = [dict(FALLBACK, user=dict(OWNER, login=f"writer{i}", id=i), author_association="OWNER")
                     for i in range(2, 5)]
-        self.api.reports.return_value = comments + [dict(FALLBACK, commit_id=END), CLEAN]
+        self.api.comments.return_value = comments + [dict(FALLBACK, commit_id=END)]
+        ok, reason = report(self.api)
+        self.assertFalse(ok)
+        self.assertNotIn("Advisory", reason)
+        self.assertEqual(self.api.get.call_count, 3)
+
+        self.api.runs.return_value = [RUN]
+        self.api.reports.return_value = comments + [CLEAN]
         ok, reason = report(self.api)
         self.assertTrue(ok)
         self.assertNotIn("Advisory", reason)
