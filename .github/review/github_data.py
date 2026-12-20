@@ -103,7 +103,7 @@ class GitHub:
         diff = self.complete_comparison(revision.base, revision.head)
         commits = [item["sha"] for item in diff["commits"]]
         if len(commits) != diff["ahead_by"] or not commits or commits[-1] != revision.head:
-            raise ValueError("incomplete PR history")
+            raise UnverifiableRange("incomplete PR history")
         return diff["merge_base_commit"]["sha"], commits
 
     def is_target_range(self, start, end, target, merge_base):

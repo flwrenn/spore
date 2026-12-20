@@ -101,6 +101,8 @@ def parse_fallback(comment, reset) -> FallbackReview | None:
     aliases = {"head sha": "head", "target branch": "target", "merge base sha": "merge base"}
     fields = {}
     for line in body.splitlines():
+        if fields and not line.strip():
+            break
         name, _, value = line.lstrip(" -*\t").partition(":")
         name = name.lower()
         name = aliases.get(name, name)

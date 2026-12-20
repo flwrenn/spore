@@ -36,7 +36,7 @@ Post one of the following on the PR before starting the [fallback review](README
 
 A skipped automatic review alone does not establish a fallback reason. Each request supports only one fallback.
 
-After the review, start the result comment with these fields. Replace the placeholders and give the findings and their resolution below them.
+After the review, start the result comment with these fields. Replace the placeholders and keep the three fields together. Leave a blank line before describing the findings and their resolution.
 
 ```text
 Fallback review
