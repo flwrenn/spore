@@ -4,7 +4,9 @@ Start with the [review routine](README.md#review-routine). For the evidence rule
 
 ## Recover missing coverage
 
-Read the job summary. The read-only job ends **BLOCKED** within a minute once CodeRabbit's check for the head completes, whether skipped or failed. When a failed check does not link to the PR, or CodeRabbit posts no check, the job waits its full 30 minutes and reports "Missing, stale or pending". Rerun the job after the requested review finishes.
+Read the job log while the check is running. The advisory job waits up to 30 minutes for the requested review. An automatic skip can arrive before that review starts. It does not end the wait. A review in progress uses the same deadline. Local verification returns immediately.
+
+If the job reaches its deadline, check the PR before requesting another review. The 15-minute fallback period starts at the unanswered request for this head. A running review has already answered that request. Rerun the advisory job if the review finishes after the deadline.
 
 If a GitHub lookup failed, retry [local verification](README.md#verify-locally) before requesting another review.
 
@@ -33,6 +35,18 @@ Post one of the following on the PR before starting the [fallback review](README
 - If the request for this head got no response within 15 minutes, link that request.
 
 A skipped automatic review alone does not establish a fallback reason. Each request supports only one fallback.
+
+After the review, start the result comment with these fields. Replace the placeholders and give the findings and their resolution below them.
+
+```text
+Fallback review
+
+- Head: `FULL_HEAD_SHA`
+- Target: `TARGET_BRANCH`
+- Merge base: `FULL_MERGE_BASE_SHA`
+```
+
+The advisory notice helps you locate a matching comment. [Confirm the fallback](README.md#before-merging) yourself, including the reason and the review result. A fallback never produces a CodeRabbit **PASS**.
 
 ## Confirm archive recovery after rollout
 

@@ -76,6 +76,46 @@ def valid_time(at):
     return True
 
 
+@dataclass(frozen=True)
+class FallbackReview:
+    comment_id: int
+    head: str
+    target: str
+    merge_base: str
+    login: str
+    user_id: int
+
+
+def parse_fallback(comment, reset) -> FallbackReview | None:
+    if not isinstance(comment, dict) or "commit_id" in comment or type(comment.get("id")) is not int:
+        return None
+    created = comment.get("created_at")
+    body = comment.get("body")
+    if (not isinstance(body, str) or body.partition("\n")[0].rstrip() != "Fallback review"
+            or not valid_time(created) or created <= reset):
+        return None
+    user = comment.get("user")
+    if (not isinstance(user, dict) or user.get("type") != "User" or type(user.get("id")) is not int
+            or not isinstance(user.get("login"), str) or not user["login"]):
+        return None
+    aliases = {"head sha": "head", "target branch": "target", "merge base sha": "merge base"}
+    fields = {}
+    for line in body.splitlines():
+        name, _, value = line.lstrip(" -*\t").partition(":")
+        name = name.lower()
+        name = aliases.get(name, name)
+        if name not in ("head", "target", "merge base"):
+            continue
+        if name in fields:
+            return None
+        value = value.strip()
+        fields[name] = value[1:-1] if value.startswith("`") and value.endswith("`") else value
+    if len(fields) != 3:
+        return None
+    return FallbackReview(comment["id"], fields["head"], fields["target"], fields["merge base"],
+                          user["login"], user["id"])
+
+
 def parse_review(record: dict) -> Review | None:
     body = _bot_body(record)
     if not body:

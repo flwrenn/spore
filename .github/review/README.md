@@ -23,7 +23,7 @@ If you lack write access, comment `/fallback-review` on its own line. The owner 
 
 1. [Document the reason](operations.md#document-a-fallback) on the PR. Each request supports only one fallback.
 2. Have reviewers from several model providers try to break the whole diff between the merge base and the head. Count only findings they reproduce by running a check. The owner's agents use the `interrogate` skill.
-3. The owner or a writer posts the result in a comment starting with `Fallback review`. Include the full head SHA, target branch and full merge base SHA. Give each verified finding its fix or answer and resolve the conversations.
+3. The owner or a writer posts the result in a comment starting with `Fallback review`. Use the [example fields](operations.md#document-a-fallback) for the full head SHA, target branch and full merge base SHA. Give each verified finding its fix or answer and resolve the conversations.
 4. After a push, request [another review](#review-routine). If CodeRabbit still cannot review it, repeat the fallback on the whole diff with fresh evidence.
 
 ## Before merging

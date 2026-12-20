@@ -5,12 +5,13 @@ import subprocess
 import sys
 import time
 from dataclasses import replace
+from enum import Enum
 from functools import cache, partial
 from itertools import chain
 
 from archive import archived
 from coverage_policy import coverage
-from evidence import parse_review
+from evidence import parse_fallback, parse_review
 from github_data import REPO, GitHub, UnverifiableRange
 
 
@@ -25,13 +26,53 @@ def completed(run):
             and (run["output"]["summary"] or "").startswith("Result: Success - Review completed\n"))
 
 
-def assess(api, revision, run, reset, *, live_only, archive_only):
-    if not completed(run):
-        summary = (run["output"]["summary"] or "").partition("\n")[0]
-        if summary == "Result: Success - Review completed with incomplete coverage":
-            return False, "CodeRabbit reported incomplete coverage. Check its review for details before retrying."
-        return False, "CodeRabbit skipped, failed or did not complete this review."
+class Check(Enum):
+    MISSING = ("No current CodeRabbit check for this PR head. Request `@coderabbitai review` if needed. "
+               "If a request for this head went unanswered for 15 minutes, link it for a fallback review.")
+    STALE = ("No current CodeRabbit check since the last retarget or force push. "
+             "Request `@coderabbitai full review` for the current revision.")
+    WAITING = ("CodeRabbit skipped automatic review. Request `@coderabbitai review` if needed. "
+               "If you already asked, check the bot's reply and the 15-minute rule in the review guide.")
+    PENDING = "CodeRabbit review in progress. Rerun verification when it finishes."
+    UNAVAILABLE = ("CodeRabbit is rate limited. Quote its stated wait from the summary or "
+                   "`@coderabbitai reviews remaining?` and follow the fallback review routine.")
+    FAILED = "CodeRabbit review failed. Link the failed check and follow the fallback review routine."
+    INCOMPLETE = "CodeRabbit reported incomplete coverage. Check its review for details before retrying."
+    SKIPPED = ("CodeRabbit did not complete this review. Check for paused reviews, path filters "
+               "or size limits before requesting a full review.")
+    FINISHED = "Finished"
 
+
+def check_state(run, reset):
+    if not run:
+        return Check.STALE if reset else Check.MISSING
+    if run["status"] != "completed":
+        return Check.PENDING
+    if completed(run):
+        return Check.FINISHED
+
+    title = run["output"]["title"]
+    summary = (run["output"]["summary"] or "").partition("\n")[0]
+    if summary == "Result: Success - Review completed with incomplete coverage":
+        return Check.INCOMPLETE
+    skip = summary.removeprefix("Result: Skipped - ")
+    if {"Review rate limited", "Review limit reached"} & {title, skip}:
+        return Check.UNAVAILABLE
+    if (run["conclusion"] in ("failure", "timed_out") or title == "Review failed"
+            or summary.startswith("Result: Error - ")):
+        return Check.FAILED
+    automatic = {
+        "Review skipped: automatic reviews are disabled",
+        "Review skipped: manual review required for this OSS repository",
+        "Review skipped",
+        "Auto reviews disabled",
+    }
+    if run["conclusion"] == "skipped" and title in automatic and skip == title:
+        return Check.STALE if reset else Check.WAITING
+    return Check.SKIPPED
+
+
+def assess(api, revision, run, reset, live_reports, *, live_only, archive_only):
     merge_base, commits = api.history(revision)
     on_branch = set(commits)
     lookup_failed = False
@@ -51,7 +92,6 @@ def assess(api, revision, run, reset, *, live_only, archive_only):
         return lookup(api.files, start, end) or set()
 
     full_candidates, remaining = [], []
-    live_reports = () if archive_only else api.reports()
     for record in live_reports:
         review = parse_review(record)
         if review and review.end == revision.head and review.start not in on_branch:
@@ -90,6 +130,22 @@ def assess(api, revision, run, reset, *, live_only, archive_only):
     return False, "Review coverage is incomplete. Request a full CodeRabbit review on this revision."
 
 
+def fallback_notice(api, revision, reset, records):
+    merge_base = None
+    can_write = cache(api.can_write)
+    for comment in records:
+        claim = parse_fallback(comment, reset)
+        if not claim or claim.head != revision.head or claim.target != revision.target:
+            continue
+        if merge_base is None:
+            merge_base, _ = api.history(revision)
+        if claim.merge_base == merge_base and can_write(claim.login, claim.user_id):
+            link = f"https://github.com/{REPO}/pull/{api.number}#issuecomment-{claim.comment_id}"
+            return (f"\n\nAdvisory only. The [Fallback review]({link}) matches this head, target and merge base. "
+                    "Verify the review manually. This notice does not authorize a merge.")
+    return ""
+
+
 def report(api, expected_head=None, expected_target=None, wait=0, *,
            expected_target_sha=None, live_only=False, archive_only=False):
     revision = api.revision()
@@ -101,21 +157,34 @@ def report(api, expected_head=None, expected_target=None, wait=0, *,
         return False, "Revision mismatch. Check the current PR head and target."
     reset = api.reset_at()
     deadline = time.monotonic() + wait
+    previous = None
     while True:
         run = latest_run(api, revision.head, reset)
-        if run and run["status"] == "completed":
-            break
+        state = check_state(run, reset)
         remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return False, "Missing, stale or pending CodeRabbit review on this PR head."
+        if state not in (Check.MISSING, Check.STALE, Check.WAITING, Check.PENDING) or remaining <= 0:
+            break
+        if state != previous:
+            print("WAITING for CodeRabbit to finish the review." if state is Check.PENDING
+                  else "WAITING for a requested CodeRabbit review to start.")
+            previous = state
         time.sleep(min(20, remaining))
 
-    ok, reason = assess(api, revision, run, reset, live_only=live_only, archive_only=archive_only)
+    if state is Check.FINISHED:
+        records = () if archive_only else list(api.reports())
+        ok, reason = assess(api, revision, run, reset, records, live_only=live_only, archive_only=archive_only)
+    else:
+        records = () if archive_only else api.comments()
+        ok, reason = False, state.value
+    try:
+        notice = "" if ok else fallback_notice(api, revision, reset, records)
+    except (OSError, subprocess.SubprocessError, KeyError, ValueError):
+        notice = ""
     if api.revision() != revision or api.reset_at() != reset:
         return False, "PR changed during verification. Check the latest revision."
     if ok:
         reason += f" Head {revision.head}, target commit {revision.base}."
-    return ok, reason
+    return ok, reason + notice
 
 
 def main():

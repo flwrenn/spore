@@ -18,6 +18,12 @@ The verifier matches each saved report to the same PR and CodeRabbit run. It sto
 
 Collection began when this workflow reached [the default branch](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#issue_comment) in [#26](https://github.com/flwrenn/spore/pull/26). It cannot recover reports overwritten before then. The verifier looks for up to 25 matching runs in the latest 1,000 successful comment workflows on `main`.
 
+## Fallback notices
+
+The verifier can show a [fallback comment](operations.md#document-a-fallback) separately from its CodeRabbit verdict. It checks the comment's creation time against the last retarget or force push and matches the full head, target branch and merge base. For a writer other than the repository owner, it checks [repository permissions](https://docs.github.com/en/rest/collaborators/collaborators#get-repository-permissions-for-a-user).
+
+The comment supplies no CodeRabbit evidence. The verifier cannot judge the reason for the fallback or the work the reviewers did. [Check both before merging](README.md#before-merging).
+
 ## Workflow permissions
 
 The [coverage job](../workflows/review-coverage.yml) reads repository contents, [pull requests](https://docs.github.com/en/rest/pulls/reviews#list-reviews-for-a-pull-request) and [checks](https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference). It uses `actions: read` to find [archive runs](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository) and their [jobs](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run). These permissions apply across the repository. Pull request access also permits reading [comments](https://docs.github.com/en/rest/issues/comments#list-issue-comments) and [timeline events](https://docs.github.com/en/rest/issues/timeline#list-timeline-events-for-an-issue).
