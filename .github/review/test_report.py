@@ -1,7 +1,7 @@
 import subprocess
 import unittest
 from dataclasses import replace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from github_data import GitHub, Revision
 from report import report
@@ -23,6 +23,11 @@ RUN = {
     "started_at": "2026-03-04T06:06:00Z", "completed_at": "2026-03-04T06:08:00Z",
     "output": {"title": "Finished", "summary": "Result: Success - Review completed\n"},
 }
+AUTO_TITLE = "Review skipped: automatic reviews are disabled"
+AUTO_SKIP = dict(RUN, id=9, conclusion="skipped", started_at="2026-03-04T06:04:00Z",
+                 completed_at="2026-03-04T06:05:00Z",
+                 output={"title": AUTO_TITLE, "summary": f"Result: Skipped - {AUTO_TITLE}\n"})
+PENDING = dict(RUN, status="in_progress", conclusion=None, completed_at=None)
 
 
 class ReportTest(unittest.TestCase):
@@ -34,6 +39,13 @@ class ReportTest(unittest.TestCase):
         self.api.history = Mock(return_value=(START, [END]))
         self.api.files = Mock(return_value={"a.py", "docs/two words.md"})
         self.api.reports = Mock(return_value=[CLEAN])
+
+    @patch("report.time.sleep")
+    def test_wait_for_requested_review_after_automatic_skip(self, sleep):
+        self.api.runs = Mock(side_effect=[[AUTO_SKIP], [AUTO_SKIP, PENDING], [AUTO_SKIP, RUN]])
+        ok, reason = report(self.api, wait=60)
+        self.assertTrue(ok, reason)
+        self.assertEqual(sleep.call_count, 2)
 
     def test_completed_check_needs_matching_pr_and_current_bot_evidence(self):
         for records in ([CLEAN], [FORMAL]):
