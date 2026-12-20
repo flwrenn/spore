@@ -73,7 +73,10 @@ def check_state(run, reset):
 
 
 def assess(api, revision, run, reset, live_reports, *, live_only, archive_only):
-    merge_base, commits = api.history(revision)
+    try:
+        merge_base, commits = api.history(revision)
+    except UnverifiableRange:
+        return False, "The PR comparison may be incomplete. Split the changes into smaller pull requests."
     on_branch = set(commits)
     lookup_failed = False
 
@@ -138,7 +141,7 @@ def fallback_notice(api, revision, reset, records):
         if not claim or claim.head != revision.head or claim.target != revision.target:
             continue
         if merge_base is None:
-            merge_base, _ = api.history(revision)
+            merge_base = api.compare(revision.base, revision.head)["merge_base_commit"]["sha"]
         if claim.merge_base == merge_base and can_write(claim.login, claim.user_id):
             link = f"https://github.com/{REPO}/pull/{api.number}#issuecomment-{claim.comment_id}"
             return (f"\n\nAdvisory only. The [Fallback review]({link}) matches this head, target and merge base. "

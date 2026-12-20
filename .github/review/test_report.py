@@ -45,6 +45,7 @@ class ReportTest(unittest.TestCase):
         self.api.reset_at = Mock(return_value="")
         self.api.get = Mock(return_value=[{"check_runs": [RUN]}])
         self.api.history = Mock(return_value=(START, [END]))
+        self.api.compare = Mock(return_value={"merge_base_commit": {"sha": START}})
         self.api.files = Mock(return_value={"a.py", "docs/two words.md"})
         self.api.reports = Mock(return_value=[CLEAN])
         self.api.comments = Mock(return_value=[])
@@ -139,6 +140,7 @@ class ReportTest(unittest.TestCase):
                 self.assertNotIn("::warning::", reason)
         self.api.reports.return_value = [FALLBACK, CLEAN]
         self.assertTrue(report(self.api)[0])
+        self.api.compare.assert_called_with("c" * 40, END)
 
     def test_fallback_requires_the_exact_revision_and_an_unambiguous_comment(self):
         self.api.runs = Mock(return_value=[])
@@ -376,11 +378,14 @@ class ReportTest(unittest.TestCase):
     def test_truncated_file_list_still_identifies_fallback_merge_base(self):
         del self.api.history
         self.api.compare = Mock(return_value={"merge_base_commit": {"sha": START}, "files": [{}] * 300})
-        self.api.runs = Mock(return_value=[AUTO_SKIP])
         self.api.comments.return_value = [FALLBACK]
-        ok, reason = report(self.api)
-        self.assertFalse(ok)
-        self.assertIn("issuecomment-73", reason)
+        for run in (AUTO_SKIP, RUN):
+            with self.subTest(conclusion=run["conclusion"]):
+                self.api.runs = Mock(return_value=[run])
+                self.api.reports.return_value = [FALLBACK, CLEAN]
+                ok, reason = report(self.api)
+                self.assertFalse(ok)
+                self.assertIn("issuecomment-73", reason)
 
 
 class RepositoryTest(unittest.TestCase):
