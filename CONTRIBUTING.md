@@ -35,12 +35,16 @@ For example, what happens if the host runs out of workspace while A1 still holds
 
 ## Submit a pull request
 
-For Go changes, format the files you touched with `gofmt` and run the checks below. For documentation changes, try the relevant steps and check the links.
+For Go changes, format the files you touched with `gofmt`. Run `make verify` to repeat the Linux CI checks for stable Go. It checks formatting, runs vet, tests with and without the race detector, and runs both demos.
+
+Without Make, you can still run vet and the regular tests.
 
 ```sh
 go vet ./...
 go test -count=1 ./...
 ```
+
+If you changed `.github/review/`, also run `python3 -B -m unittest discover -s .github/review`. For documentation changes, try the relevant steps and check the links.
 
 Write each commit subject as `type(scope): summary`, such as `fix(controller): keep a slot until its disk is gone`. Use `feat`, `fix`, `test`, `refactor`, `perf`, `docs`, `ci` or `chore` for the type. Use the package or area for the scope, such as `controller`, `hosts`, `scheduler`, `cli` or `scripts`. Leave out the scope for a change that spans the repository, such as `docs: …`. For a bug fix, commit a failing test first as `test(scope): reproduce …`, then the fix that makes it pass.
 
