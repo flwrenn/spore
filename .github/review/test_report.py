@@ -154,6 +154,14 @@ class ReportTest(unittest.TestCase):
         self.api.comments.return_value = [dict(FALLBACK, body=FALLBACK["body"].replace("main", "stack/layer#2"))]
         self.assertIn("Advisory", report(self.api)[1])
 
+    def test_findings_after_fallback_fields_can_mention_the_target(self):
+        self.api.runs = Mock(return_value=[AUTO_SKIP])
+        body = FALLBACK["body"] + "\nFindings\n- Target: corrected a stale README link."
+        self.api.comments.return_value = [dict(FALLBACK, body=body)]
+        ok, reason = report(self.api)
+        self.assertFalse(ok)
+        self.assertIn("issuecomment-73", reason)
+
     def test_edit_cannot_revalidate_a_fallback_after_reset_or_branch_change(self):
         self.api.runs = Mock(return_value=[])
         self.api.comments.return_value = [dict(FALLBACK, updated_at=RUN["completed_at"])]
@@ -375,14 +383,16 @@ class ReportTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             api.files(START, END)
 
-    def test_truncated_file_list_still_identifies_fallback_merge_base(self):
+    def test_truncated_comparison_still_identifies_fallback_merge_base(self):
         del self.api.history
-        self.api.compare = Mock(return_value={"merge_base_commit": {"sha": START}, "files": [{}] * 300})
         self.api.comments.return_value = [FALLBACK]
-        for run in (AUTO_SKIP, RUN):
-            with self.subTest(conclusion=run["conclusion"]):
+        self.api.reports.return_value = [FALLBACK, CLEAN]
+        files = {"files": [{}] * 300}
+        history = {"files": [{}], "ahead_by": 251, "commits": [{"sha": END}] * 250}
+        for run, diff in ((AUTO_SKIP, files), (RUN, files), (RUN, history)):
+            with self.subTest(conclusion=run["conclusion"], paths=len(diff["files"])):
+                self.api.compare.return_value = {"merge_base_commit": {"sha": START}, **diff}
                 self.api.runs = Mock(return_value=[run])
-                self.api.reports.return_value = [FALLBACK, CLEAN]
                 ok, reason = report(self.api)
                 self.assertFalse(ok)
                 self.assertIn("issuecomment-73", reason)
