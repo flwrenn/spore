@@ -49,10 +49,14 @@ Read the CPU and memory figures on the dashboard. Check usage during normal serv
 
 Spore currently runs offline. The CLI cannot change a live host. Agree on how the NAS owner will pause new jobs during the pilot `____`.
 
+During the pilot, the first quarantined slot pauses every new start, as the [leaked resource design choice](https://github.com/flwrenn/spore/blob/main/PLAN.md#design-choices) requires. Spore cannot pause on its own yet. [P4](https://github.com/flwrenn/spore/blob/main/PLAN.md#p4--prove-the-worker-disappears) adds that pause. Until then, the NAS owner pauses by hand.
+
 1. On a failed check or before maintenance, stop new starts with a pause or a zero job ceiling. Confirm that the pause took effect.
 2. Let the active job finish, including diagnostics export and cleanup. Leave queued jobs waiting.
-3. Check fresh inventory for the recorded VM and disk IDs. If either remains, keep the slot held. If inventory is stale or ownership is uncertain, keep starts paused. Leave those resources untouched.
-4. Confirm that both resources are gone and no reservations remain before taking the host offline. Resume only after the NAS owner verifies the service metric and available capacity.
+3. Check fresh inventory for the recorded VM and disk IDs. If either remains after cleanup, keep the slot held and pause every new start, not just that slot, until the operator inspects the host and resumes. If inventory is stale or ownership is uncertain, keep starts paused. Leave those resources untouched.
+4. When a slot is quarantined, tell the NAS owner and the job's owner what inventory shows of the worker and its disk. Say whether the worker, its disk, both or neither remain. If inventory is unavailable or stale, say so. Leave host addresses and build output out of the message.
+5. Resume only with an explicit operator `resume`, after fresh inventory shows that the worker and disk of every quarantined slot are gone. The NAS owner must also verify the service metric and available capacity first.
+6. Confirm that no reservations remain before taking the host offline.
 
 ## Rehearse offline
 
@@ -64,12 +68,15 @@ go run ./cmd/spore simulate -lifecycle /dev/stdin <<'EOF'
 enqueue A1 alice web
 boot A1 ok
 enqueue B1 bob tooling
-pause
 finish A1
 export A1 ok
 cleanup A1 failed
+pause
 cleanup A1 ok
+resume
 EOF
 ```
 
-Check for `Linux slots: 1`. After failed cleanup, expect `held=1/1` and `A1(quarantined)`. After successful cleanup, expect `held=0/1` and `waiting=1`. The pause keeps B1 queued.
+Check for `Linux slots: 1`. After failed cleanup, expect `held=1/1` and `A1(quarantined)`. After successful cleanup, expect `held=0/1` and `waiting=1`. After `resume`, expect `started=[B1]`.
+
+The `pause` line stands in for the automatic pause that P4 will add. Today's simulator [quarantines only the failed slot](https://github.com/flwrenn/spore/blob/main/docs/glossary.md#quarantine) and keeps the other slots usable. It does not pause the queue on its own. During the pilot, a quarantine pauses every new start. Without the `pause` line, B1 would start as soon as A1's cleanup succeeds. With it, B1 waits for the operator's `resume`.
