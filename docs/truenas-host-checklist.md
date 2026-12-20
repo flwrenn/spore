@@ -16,7 +16,7 @@ Use the equivalent screens for your release. Leave the host unchanged.
 
 ## Budget for one worker
 
-Read the CPU and memory figures on the dashboard. Check usage during normal service in **Reporting**. Use whole numbers for the [capacity settings](spore.md#plan-a-capacity-change).
+Read the CPU and memory figures on the dashboard. Check usage during normal service in **Reporting**. Use whole numbers for the [capacity settings](https://github.com/flwrenn/spore/blob/main/docs/spore.md#plan-a-capacity-change).
 
 | What to record | Private answer | Fictional example |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ Read the CPU and memory figures on the dashboard. Check usage during normal serv
 | `linux.per_job` including VM overhead | `____` | 2 vCPUs, 4 GiB RAM, 24 GiB workspace |
 
 - [ ] Check both quotas against free space and parent limits in the storage view. Count diagnostics outside the workspace budget.
-- [ ] Set `linux.max_jobs` to `1` in a private copy of the [sample capacity file](../capacity.example.json). Check that each budget covers one worker under the [configuration contract](../PLAN.md#configuration-contract).
+- [ ] In a private copy of the [sample capacity file](https://github.com/flwrenn/spore/blob/main/capacity.example.json), set `linux.max_jobs` to `1`. Replace the sample `linux.budget` and `linux.per_job` values with the host's measured values from the table above. Then check that each budget covers one worker under the [configuration contract](https://github.com/flwrenn/spore/blob/main/PLAN.md#configuration-contract).
 - [ ] Keep starts paused if a resource falls short or live measurements are unavailable.
 
 ## Check storage and network isolation
