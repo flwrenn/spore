@@ -29,8 +29,9 @@ def completed(run):
 class Check(Enum):
     MISSING = ("No current CodeRabbit check for this PR head. Request `@coderabbitai review` if needed. "
                "If a request for this head went unanswered for 15 minutes, link it for a fallback review.")
-    STALE = ("No current CodeRabbit check since the last retarget or force push. "
-             "Request `@coderabbitai full review` for the current revision.")
+    STALE = ("No requested review is visible for this head. If the latest rewrite or retarget still "
+             "needs review, request `@coderabbitai full review`. For an ordinary follow-up after that "
+             "review, request `@coderabbitai review`.")
     WAITING = ("CodeRabbit skipped automatic review. Request `@coderabbitai review` if needed. "
                "If you already asked, check the bot's reply and the 15-minute rule in the review guide.")
     PENDING = "CodeRabbit review in progress. Rerun verification when it finishes."

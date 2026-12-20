@@ -69,6 +69,7 @@ class ReportTest(unittest.TestCase):
         ok, reason = report(self.api)
         self.assertFalse(ok)
         self.assertIn("@coderabbitai full review", reason)
+        self.assertIn("@coderabbitai review", reason)
         self.api.runs = Mock(side_effect=[[skip], [RUN]])
         self.assertTrue(report(self.api, wait=60)[0])
         sleep.assert_called_once()

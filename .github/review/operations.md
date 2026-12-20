@@ -8,6 +8,8 @@ Read the job log while the check is running. The advisory job waits up to 30 min
 
 If the job reaches its deadline, check the PR before requesting another review. The 15-minute fallback period starts at the unanswered request for this head. A running review has already answered that request. Rerun the advisory job if the review finishes after the deadline.
 
+A failed check that does not identify this PR cannot end the wait. The job can run for the full 30 minutes. If CodeRabbit confirms a refusal on the PR, [document the fallback](#document-a-fallback) immediately.
+
 If a GitHub lookup failed, retry [local verification](README.md#verify-locally) before requesting another review.
 
 | What you see | Next step |
