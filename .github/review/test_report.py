@@ -373,6 +373,15 @@ class ReportTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             api.files(START, END)
 
+    def test_truncated_file_list_still_identifies_fallback_merge_base(self):
+        del self.api.history
+        self.api.compare = Mock(return_value={"merge_base_commit": {"sha": START}, "files": [{}] * 300})
+        self.api.runs = Mock(return_value=[AUTO_SKIP])
+        self.api.comments.return_value = [FALLBACK]
+        ok, reason = report(self.api)
+        self.assertFalse(ok)
+        self.assertIn("issuecomment-73", reason)
+
 
 class RepositoryTest(unittest.TestCase):
     def test_only_this_repository_can_be_checked(self):
