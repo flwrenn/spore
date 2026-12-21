@@ -56,7 +56,9 @@ The browser demo combines completion and successful cleanup into one click. The 
 
 The [CI workflow](.github/workflows/ci.yml) checks pull requests and pushes to `main`. You can also start it manually from the Actions tab. The jobs run only in a public repository, so a private copy spends none of its owner's included Actions minutes.
 
-GitHub hosts all four jobs. Linux checks formatting, runs vet, tests with and without the race detector, and runs both demos. A second Linux job runs vet and the race tests with the Go version in `go.mod`, the oldest version Spore supports. Windows and macOS each run the tests and build the CLI. Keep public contributions on these hosted runners, away from the NAS and private build credentials.
+GitHub hosts all four jobs. The Linux job with stable Go runs `make verify`. Run the same command locally to check formatting, run vet, test with and without the race detector, and run both demos.
+
+A second Linux job runs vet and the race tests with the Go version in `go.mod`, the oldest version Spore supports. Windows and macOS each run the tests and build the CLI. Keep public contributions on these hosted runners, away from the NAS and private build credentials.
 
 ## Contribute
 

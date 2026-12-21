@@ -33,10 +33,7 @@ jobs:
           cache: false
       - name: Check formatting, vet, test and run demonstrations
         if: runner.os == 'Linux'
-        run: |
-          make check
-          go test -race -count=1 ./...
-          make demo lifecycle
+        run: make verify
       - name: Test
         if: runner.os != 'Linux'
         run: go test -count=1 ./...

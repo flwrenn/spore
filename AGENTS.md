@@ -60,7 +60,7 @@ Imports point one way. `internal/scheduler`, `internal/config` and `internal/hos
 
 ## Before pushing
 
-Run `make check` and `go test -race -count=1 ./...`. CI's Linux job runs both, then `make demo lifecycle`. If you changed `.github/review/`, also run `python3 -B -m unittest discover -s .github/review`. After you push, read the three `verify (…)` jobs and `minimum Go (ubuntu-latest)`.
+Run `make verify` to match the Linux CI job with stable Go. If you changed `.github/review/`, also run `python3 -B -m unittest discover -s .github/review`. After you push, read the three `verify (…)` jobs and `minimum Go (ubuntu-latest)`.
 
 ## Review and merge
 
