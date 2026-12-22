@@ -12,7 +12,12 @@ import (
 // directory so that the published name survives a power cut. If that last sync
 // fails, the new file is already in place. Windows cannot sync a directory.
 func WriteCheckpoint(path string, data []byte, publish func(string, string) error) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*.spore")
+	// filepath.Dir would drop "link/.." and could name another directory.
+	parent, _ := filepath.Split(path)
+	if parent == "" {
+		parent = "."
+	}
+	tmp, err := os.CreateTemp(parent, ".tmp-*.spore")
 	if err != nil {
 		return fmt.Errorf("save checkpoint %s: %w", path, err)
 	}
@@ -28,7 +33,7 @@ func WriteCheckpoint(path string, data []byte, publish func(string, string) erro
 	}
 	var dir *os.File
 	if runtime.GOOS != "windows" {
-		if dir, err = os.Open(filepath.Dir(path)); err != nil {
+		if dir, err = os.Open(parent); err != nil {
 			return fmt.Errorf("save checkpoint %s: %w", path, err)
 		}
 		defer dir.Close()
