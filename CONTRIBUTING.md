@@ -50,4 +50,6 @@ Write each commit subject as `type(scope): summary`, such as `fix(controller): k
 
 Push your branch to your fork and open a pull request against `flwrenn/spore` on `main`. Describe the problem, how you verified the change, and any checks you couldn't run. GitHub hosts the [CI jobs](.github/workflows/ci.yml). Keep public pull requests off private runners.
 
+A pull request into `main` needs an approval from CodeRabbit or the project owner. When yours is ready to merge, follow the [review routine](.github/review/README.md#if-you-are-not-the-owner).
+
 Submit only work you have the right to contribute under the MIT license.

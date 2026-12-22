@@ -46,13 +46,13 @@ Imports point one way. `internal/scheduler`, `internal/config` and `internal/hos
 - Adding a Go module dependency. Spore uses only the standard library, so say why first.
 - Changing scheduling policy, a capacity rule or a design choice in `PLAN.md`. Describe the use case in the issue first.
 - Changing anything the NAS operator does, such as updating the capacity budget, installing, pausing or recovering Spore. The operator also reviews that change.
-- Changing branch rules, CI jobs, `.coderabbit.yaml` or the review verifier in `.github/review/`.
-- Rewriting history on a pull request under review, or retargeting it. Either change invalidates the CodeRabbit evidence.
-- Merging. An agent merges only with explicit permission from the owner.
+- Changing branch rules, CI jobs, `.coderabbit.yaml` or the review check in `.github/review/`. The folder is the same in Rally, so change it there first.
+- Rewriting history on a pull request under review, or retargeting it. Either change invalidates the reviews.
+- Approving a contributor's pull request that CodeRabbit didn't approve.
 
 ## Never
 
-- Never point Spore's Go code or tests at a real NAS, VM provider or the GitHub API. Use `hosts.Fake` and synthetic data until the owner approves a live check. Only the read-only review scripts in `.github/review/` call the GitHub API.
+- Never point Spore's Go code or tests at a real NAS, VM provider or the GitHub API. Use `hosts.Fake` and synthetic data until the owner approves a live check. Only the read-only review check in `.github/review/` calls the GitHub API.
 - Never commit credentials, host addresses, private repository names or raw build logs. Keep examples fictional.
 - Never run a public pull request's jobs on a self-hosted runner. Use GitHub-hosted runners.
 - Never let reconciliation delete a resource. Cleanup removes only the worker and disk recorded for that attempt.
@@ -64,6 +64,6 @@ Run `make verify` to match the Linux CI job with stable Go. If you changed `.git
 
 ## Review and merge
 
-Follow the [review routine](.github/review/README.md#review-routine) for every ready pull request, including each layer of a stack. Before merging, [verify coverage from a trusted checkout](.github/review/README.md#verify-locally) for the current head and target, or confirm that a [fallback review](.github/review/README.md#when-coderabbit-cannot-keep-up) covers it. Check the CI results and resolve the review conversations. Merge with a merge commit so the reviewed commits stay intact.
+Follow the [review routine](.github/review/README.md) for every pull request. Merge a pull request only when its author explicitly asks. Before merging into `main`, [check CodeRabbit's answer](.github/review/README.md#check-the-answer). The owner's merge skips the approval rule without a prompt, so GitHub won't stop you. Never submit an approving review, and never post `@coderabbitai approve` or `@coderabbitai resolve`. An approval comes from CodeRabbit or the owner. Merge with a merge commit so the reviewed commits stay intact.
 
 Authentication, access control and destructive cleanup need a fresh security review before use.
