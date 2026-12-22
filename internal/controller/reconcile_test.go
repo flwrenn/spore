@@ -292,6 +292,10 @@ func TestIncompleteRecordOfCompletedJobBlocksSlotRelease(t *testing.T) {
 			a.Workspace = ""
 			issued["A1"] = a
 		}},
+		{"other disk ID", func(issued map[hosts.AttemptID]hosts.Allocation, a hosts.Allocation) {
+			a.Workspace = "other-disk"
+			issued["A1"] = a
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := new(host)
