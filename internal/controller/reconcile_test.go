@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -255,6 +256,7 @@ func (h *issuedHost) IssuedAllocations(current hosts.Revision) (map[hosts.Attemp
 func TestCleanupRequiresMatchingIssuedAllocation(t *testing.T) {
 	h := new(host)
 	c, path, a := cleaning(t, h)
+	apply(t, c, "cancel A2")
 	check(t, h.Cleanup(t.Context(), a))
 	before := c.Snapshot()
 	saved, err := os.ReadFile(path)
@@ -262,7 +264,12 @@ func TestCleanupRequiresMatchingIssuedAllocation(t *testing.T) {
 
 	other := a
 	other.Workspace = "other-disk"
-	for _, issued := range []map[hosts.AttemptID]hosts.Allocation{nil, {a.Attempt: other}} {
+	for _, issued := range []map[hosts.AttemptID]hosts.Allocation{
+		nil,
+		{"A1": other},
+		{"A1": a, "B1": {Attempt: "B1", Worker: "worker-B", Workspace: "disk-B"}}, // waiting
+		{"A1": a, "A2": {Attempt: "A2", Worker: "worker-A", Workspace: "disk-A"}}, // cancelled while waiting
+	} {
 		c = openOnly(t, path, &issuedHost{h, issued})
 		if err := c.Reconcile(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
 			t.Errorf("reconcile with issued records %v: %v", issued, err)
@@ -284,14 +291,6 @@ func TestIncompleteRecordOfCompletedJobBlocksSlotRelease(t *testing.T) {
 		edit func(map[hosts.AttemptID]hosts.Allocation, hosts.Allocation)
 	}{
 		{"missing", func(issued map[hosts.AttemptID]hosts.Allocation, a hosts.Allocation) { delete(issued, "A1") }},
-		{"wrong attempt", func(issued map[hosts.AttemptID]hosts.Allocation, a hosts.Allocation) {
-			a.Attempt = "other"
-			issued["A1"] = a
-		}},
-		{"no disk ID", func(issued map[hosts.AttemptID]hosts.Allocation, a hosts.Allocation) {
-			a.Workspace = ""
-			issued["A1"] = a
-		}},
 		{"other disk ID", func(issued map[hosts.AttemptID]hosts.Allocation, a hosts.Allocation) {
 			a.Workspace = "other-disk"
 			issued["A1"] = a
@@ -325,6 +324,52 @@ func TestIncompleteRecordOfCompletedJobBlocksSlotRelease(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestIncompleteRecordOfJobCompletedBeforeIDsWereSaved(t *testing.T) {
+	legacy, err := os.ReadFile("testdata/pending") // A1 is completed and B1 is pending
+	check(t, err)
+	path := filepath.Join(t.TempDir(), "state")
+	check(t, os.WriteFile(path, legacy, 0600))
+	h := new(host)
+	a, err := h.Provision(t.Context(), "A1")
+	check(t, err)
+	check(t, h.Cleanup(t.Context(), a))
+	reopen(t, path, h)
+
+	for _, bad := range []hosts.Allocation{
+		{Attempt: "other", Worker: a.Worker, Workspace: a.Workspace},
+		{Attempt: a.Attempt, Worker: a.Worker},
+	} {
+		c := openOnly(t, path, &issuedHost{h, map[hosts.AttemptID]hosts.Allocation{"A1": bad}})
+		if err := c.Reconcile(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
+			t.Errorf("accepted %+v for A1: %v", bad, err)
+		}
+	}
+}
+
+func TestReusedIDIsRejectedBeforeItIsSaved(t *testing.T) {
+	h := new(host)
+	c, path, a := cleaning(t, h)
+	check(t, h.Cleanup(t.Context(), a))
+	check(t, c.Reconcile(t.Context()))
+
+	reusing := &issuedHost{h, map[hosts.AttemptID]hosts.Allocation{"A1": a}}
+	c = reopen(t, path, reusing)
+	h.after = func(b *hosts.Allocation) {
+		b.Workspace = a.Workspace
+		reusing.issued["B1"] = *b
+	}
+	err := c.Provision(t.Context())
+	if _, ok := c.Allocation("B1"); err == nil || ok {
+		t.Fatalf("gave B1 the disk ID of completed A1: %v", err)
+	}
+	h.after = nil
+	if err := openOnly(t, path, reusing).Reconcile(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
+		t.Fatalf("reconciled B1's reply with the disk ID of completed A1: %v", err)
+	}
+	c = reopen(t, path, h)
+	check(t, c.Provision(t.Context()))
 }
 
 func TestIncompleteRecordOfPendingJobBlocksSlotRelease(t *testing.T) {
