@@ -27,11 +27,12 @@ Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `Host.CheckHistor
 When the controller cannot prove which attempt owns a resource, it blocks every new event, new start and slot release instead of holding one slot. Workers that are already running keep running. The check covers only resources tied to a job in the history, which are resources whose label names such a job and resources in such a job's allocation. Other resources, such as an unowned disk that no job's allocation names, do not block the controller. `Controller.inventory` returns an error in each of these cases:
 
 - A waiting or completed job's attempt ID labels a present worker or workspace.
+- The host has an issued allocation for a waiting job or for a job cancelled before dispatch.
 - A worker or workspace that the host issued to a completed job is still present, whatever its label.
-- The host's issued allocation for a completed job is missing, differs from the one in the history or repeats an ID that a reservation holds. A job cancelled before dispatch has no allocation. For a job completed before the history kept allocations, the controller can only check that the host's record names that job and both IDs.
+- The host's issued allocation for a dispatched job that completed is missing or differs from the one in the history. For a job completed before the history kept allocations, the controller can only check that the host's record names that job and both IDs, and that no other job has those IDs.
 - A confirmed reservation differs from the host's issued allocation.
 - A pending attempt has a labeled resource but no host reply.
-- The host's reply for a pending attempt lacks an ID, names another attempt or repeats an ID that another reservation holds.
+- The host's reply for a pending attempt lacks an ID, names another attempt or repeats an ID from another reservation or a completed job.
 - A pending attempt after the first one has a labeled resource or a host reply.
 - An attempt labels a resource outside its allocation, or a resource in its allocation has another label or no label.
 

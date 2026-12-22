@@ -97,7 +97,7 @@ The state file has these limits.
 
 - **Power loss.** Each save syncs the new file, publishes it under its final name, then syncs the directory. Windows cannot sync a directory, so a power cut there can lose the latest save.
 - **Interrupted save.** The host records a new revision only after the save succeeds. If the directory sync fails or power is lost between those two steps, the file is one revision ahead of the host and `Open` refuses it.
-  - If the controller is still running, retry the call that failed. The next save repairs the file.
+  - If the controller is still running, retry the call that failed. Its next successful save repairs the file. A `Reconcile` that finds nothing new to record does not save.
   - If `Create` failed, delete the new file and create it again.
   - If `Open` failed while upgrading an older file without a revision, restore the original from a copy and open it again.
   - After any other restart, there is no recovery step yet. P4 has to choose one.
@@ -123,7 +123,7 @@ The state file has these limits.
 - [ ] Unit check. Simulate missing disks, stale responses, log export failure and restart during teardown. Verify the service preserves unrelated resources and quarantines unverified slots.
 - [ ] Live check. Run a failing job with a unique marker. Prove that the next worker cannot read it. Check VM inventory, disposable volumes, snapshots and backups. [TrueNAS 25.10 VM deletion](https://api.truenas.com/v25.10/api_methods_vm.delete.html) leaves disks by default. Check the installed version before using its API.
 - [ ] Performance check. Record idle managed storage and the NAS owner's normal service metric first. After repeated success, failure and cancellation, fail on any extra disposable disk, any diagnostic quota breach or any violation of the owner's service threshold.
-- [ ] Keep the controller's revision and every issued allocation on the real host across power loss. Verify that only one of two controllers can save from the same revision. Choose how the operator recovers a state file that is one revision ahead of the host.
+- [ ] Keep the controller's revision and every issued allocation on the real host across power loss. Never reuse a worker or workspace ID, even after cleanup. Verify that only one of two controllers can save from the same revision. Choose how the operator recovers a state file that is one revision ahead of the host.
 - [ ] Pause every new start when a slot is quarantined, as the leaked-resource design choice requires. Resume only on an explicit operator `resume` after fresh inventory shows that the worker and disk of every quarantined slot are gone.
 
 ## P5 · Test two owners on one real slot
