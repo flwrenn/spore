@@ -41,7 +41,7 @@ jobs:
           ref: refs/heads/main
           persist-credentials: false
           sparse-checkout: .github/review
-      - name: Verify the reviewed revision
+      - name: Wait for the requested review and verify coverage
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -49,5 +49,5 @@ jobs:
           TARGET: ${{ github.event.pull_request.base.ref }}
         run: |
           set -o pipefail
-          python3 -B .github/review/report.py "$GITHUB_REPOSITORY" "$PR" \
+          python3 -u -B .github/review/report.py "$GITHUB_REPOSITORY" "$PR" \
             --head "$HEAD_SHA" --target="$TARGET" --wait 1800 | tee -a "$GITHUB_STEP_SUMMARY"

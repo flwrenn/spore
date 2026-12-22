@@ -1,7 +1,7 @@
 import subprocess
 import unittest
 from dataclasses import replace
-from unittest.mock import Mock
+from unittest.mock import Mock, call, patch
 
 from github_data import GitHub, Revision
 from report import report
@@ -23,6 +23,19 @@ RUN = {
     "started_at": "2026-03-04T06:06:00Z", "completed_at": "2026-03-04T06:08:00Z",
     "output": {"title": "Finished", "summary": "Result: Success - Review completed\n"},
 }
+AUTO_TITLE = "Review skipped: automatic reviews are disabled"
+AUTO_SKIP = dict(RUN, id=9, conclusion="skipped", started_at="2026-03-04T06:04:00Z",
+                 completed_at="2026-03-04T06:05:00Z",
+                 output={"title": AUTO_TITLE, "summary": f"Result: Skipped - {AUTO_TITLE}\n"})
+PENDING = dict(RUN, status="in_progress", conclusion=None, completed_at=None)
+OWNER = {"type": "User", "login": "flwrenn", "id": 1}
+FALLBACK = dict(id=73, user=OWNER, created_at=AT, body=f"""Fallback review
+
+- Head: `{END}`
+- Target: `main`
+- Merge base: `{START}`
+
+::warning::Do not print this comment.""")
 
 
 class ReportTest(unittest.TestCase):
@@ -32,8 +45,171 @@ class ReportTest(unittest.TestCase):
         self.api.reset_at = Mock(return_value="")
         self.api.get = Mock(return_value=[{"check_runs": [RUN]}])
         self.api.history = Mock(return_value=(START, [END]))
+        self.api.compare = Mock(return_value={"merge_base_commit": {"sha": START}})
         self.api.files = Mock(return_value={"a.py", "docs/two words.md"})
         self.api.reports = Mock(return_value=[CLEAN])
+        self.api.comments = Mock(return_value=[])
+
+    @patch("report.time.sleep")
+    @patch("builtins.print")
+    def test_wait_for_requested_review_after_automatic_skip(self, progress, sleep):
+        self.api.runs = Mock(side_effect=[[AUTO_SKIP], [AUTO_SKIP, PENDING], [AUTO_SKIP, RUN]])
+        ok, reason = report(self.api, wait=60)
+        self.assertTrue(ok, reason)
+        self.assertEqual(sleep.call_count, 2)
+        self.assertIn("start", progress.call_args_list[0].args[0])
+        self.assertIn("finish", progress.call_args_list[1].args[0])
+
+    @patch("report.time.sleep")
+    def test_manual_review_required_after_rewrite_needs_a_full_review(self, sleep):
+        title = "Review skipped: manual review required for this OSS repository"
+        skip = dict(AUTO_SKIP, output={"title": title, "summary": f"Result: Skipped - {title}\n"})
+        self.api.runs = Mock(return_value=[skip])
+        self.api.reset_at.return_value = "2026-03-04T06:03:00Z"
+        ok, reason = report(self.api)
+        self.assertFalse(ok)
+        self.assertIn("@coderabbitai full review", reason)
+        self.assertIn("@coderabbitai review", reason)
+        self.api.runs = Mock(side_effect=[[skip], [RUN]])
+        self.assertTrue(report(self.api, wait=60)[0])
+        sleep.assert_called_once()
+
+    @patch("report.time")
+    def test_missing_skipped_and_pending_share_one_deadline(self, clock):
+        clock.monotonic.side_effect = [0, 0, 20, 25]
+        skip = dict(AUTO_SKIP, output={"title": "Review skipped", "summary": "Result: Skipped - Review skipped"})
+        self.api.runs = Mock(side_effect=[[], [skip], [PENDING]])
+        ok, reason = report(self.api, wait=25)
+        self.assertFalse(ok)
+        self.assertIn("in progress", reason)
+        self.assertEqual(clock.sleep.call_args_list, [call(20), call(5)])
+
+    @patch("report.time.sleep")
+    def test_local_verification_never_waits(self, sleep):
+        for runs, guidance in (([], "@coderabbitai review"), ([AUTO_SKIP], "@coderabbitai review"),
+                               ([PENDING], "in progress")):
+            with self.subTest(guidance=guidance):
+                self.api.runs = Mock(return_value=runs)
+                ok, reason = report(self.api)
+                self.assertFalse(ok)
+                self.assertIn(guidance, reason)
+        sleep.assert_not_called()
+
+    @patch("report.time.sleep")
+    def test_unavailable_or_failed_review_gives_fallback_steps_without_waiting(self, sleep):
+        for conclusion, title, summary, guidance in (
+            ("neutral", "Review rate limited", "Result: Skipped - Review rate limited", "stated wait"),
+            ("skipped", "Review limit reached", "Result: Skipped - Review limit reached", "stated wait"),
+            ("failure", "Error", "", "failed check"),
+            ("neutral", "Review failed", "Result: Error - Review failed", "failed check"),
+        ):
+            with self.subTest(title=title):
+                run = dict(RUN, conclusion=conclusion, output={"title": title, "summary": summary})
+                self.api.runs = Mock(side_effect=[[run]])
+                ok, reason = report(self.api, wait=60)
+                self.assertFalse(ok)
+                self.assertIn("fallback review", reason)
+                self.assertIn(guidance, reason)
+        sleep.assert_not_called()
+
+    @patch("report.time.sleep")
+    def test_waiting_cannot_replace_coverage_or_the_final_revision_checks(self, sleep):
+        self.api.files.return_value.add("unreviewed.go")
+        self.api.runs = Mock(side_effect=[[AUTO_SKIP], [RUN]])
+        ok, reason = report(self.api, wait=60)
+        self.assertFalse(ok)
+        self.assertIn("incomplete", reason)
+        self.assertNotIn("fallback", reason)
+        self.api.files.return_value.remove("unreviewed.go")
+        self.api.runs = Mock(side_effect=[[PENDING], [RUN]])
+        self.api.reset_at.side_effect = ["", AT]
+        self.assertFalse(report(self.api, wait=60)[0])
+
+    def test_owner_fallback_is_advisory_only_even_with_a_green_check(self):
+        self.api.revision.return_value = replace(REVISION, base="c" * 40)
+        self.api.comments.return_value = [FALLBACK]
+        self.api.reports.return_value = [FALLBACK]
+        for runs in ([], [AUTO_SKIP], [RUN]):
+            with self.subTest(runs=runs):
+                self.api.runs = Mock(return_value=runs)
+                ok, reason = report(self.api)
+                self.assertFalse(ok)
+                self.assertIn("\n\nAdvisory", reason)
+                self.assertIn("Fallback review", reason)
+                self.assertIn("https://github.com/flwrenn/spore/pull/1#issuecomment-73", reason)
+                self.assertIn("does not authorize a merge", reason)
+                self.assertNotIn("::warning::", reason)
+        self.api.reports.return_value = [FALLBACK, CLEAN]
+        self.assertTrue(report(self.api)[0])
+        self.api.compare.assert_called_with("c" * 40, END)
+
+    def test_fallback_requires_the_exact_revision_and_an_unambiguous_comment(self):
+        self.api.runs = Mock(return_value=[])
+        for old, new in (("main", "main-next"), ("main", "Main"), ("main", "parent/main"),
+                         (END, END[:7]), (START, START + "0"), ("Fallback review", "> Fallback review"),
+                         ("- Head:", f"- Head: {START}\n- Head:")):
+            with self.subTest(new=new):
+                self.api.comments.return_value = [dict(FALLBACK, body=FALLBACK["body"].replace(old, new))]
+                self.assertNotIn("Advisory", report(self.api)[1])
+        self.api.revision.return_value = replace(REVISION, target="stack/layer#2")
+        self.api.comments.return_value = [dict(FALLBACK, body=FALLBACK["body"].replace("main", "stack/layer#2"))]
+        self.assertIn("Advisory", report(self.api)[1])
+
+    def test_findings_after_fallback_fields_can_mention_the_target(self):
+        self.api.runs = Mock(return_value=[AUTO_SKIP])
+        body = FALLBACK["body"] + "\nFindings\n- Target: corrected a stale README link."
+        self.api.comments.return_value = [dict(FALLBACK, body=body)]
+        ok, reason = report(self.api)
+        self.assertFalse(ok)
+        self.assertIn("issuecomment-73", reason)
+
+    def test_edit_cannot_revalidate_a_fallback_after_reset_or_branch_change(self):
+        self.api.runs = Mock(return_value=[])
+        self.api.comments.return_value = [dict(FALLBACK, updated_at=RUN["completed_at"])]
+        self.api.reset_at.return_value = AT
+        self.assertNotIn("Advisory", report(self.api)[1])
+        self.api.reset_at.side_effect = ["", AT]
+        self.assertNotIn("Advisory", report(self.api)[1])
+        self.api.revision.side_effect = [REVISION, replace(REVISION, base="c" * 40)]
+        self.api.reset_at.side_effect = None
+        self.api.reset_at.return_value = ""
+        self.assertNotIn("Advisory", report(self.api)[1])
+
+    def test_fallback_writer_needs_verified_access_to_this_repository(self):
+        writer = dict(OWNER, login="writer", id=2)
+        self.api.runs = Mock(return_value=[])
+        body = f"Fallback review\r\nHead SHA: {END}\r\nTarget branch: main\r\nMerge base SHA: {START}"
+        self.api.comments.return_value = [dict(FALLBACK, user=writer, body=body, author_association="COLLABORATOR")]
+        self.api.get.return_value = {"permission": "write", "user": writer}
+        ok, reason = report(self.api)
+        self.assertFalse(ok)
+        self.assertIn("Advisory", reason)
+        self.api.get.assert_called_once_with("collaborators/writer/permission")
+        self.api.get.return_value = {"permission": "read", "user": writer}
+        self.assertNotIn("Advisory", report(self.api)[1])
+
+    def test_unverified_writers_cannot_supply_a_fallback_or_change_bot_proof(self):
+        self.api.runs = Mock(return_value=[AUTO_SKIP])
+        self.api.get.side_effect = [{"permission": "read"}, {"permission": "write", "user": OWNER},
+                                    subprocess.CalledProcessError(1, "gh")]
+        comments = [dict(FALLBACK, user=dict(OWNER, login=f"writer{i}", id=i), author_association="OWNER")
+                    for i in range(2, 5)]
+        self.api.comments.return_value = comments + [dict(FALLBACK, commit_id=END)]
+        ok, reason = report(self.api)
+        self.assertFalse(ok)
+        self.assertNotIn("Advisory", reason)
+        self.assertEqual(self.api.get.call_count, 3)
+
+        self.api.runs.return_value = [RUN]
+        self.api.reports.return_value = comments + [CLEAN]
+        ok, reason = report(self.api)
+        self.assertTrue(ok)
+        self.assertNotIn("Advisory", reason)
+
+    def test_archive_only_skips_live_fallback_notices(self):
+        self.api.runs = Mock(return_value=[AUTO_SKIP])
+        self.api.comments.side_effect = AssertionError("Unexpected live comment lookup")
+        self.assertFalse(report(self.api, archive_only=True)[0])
 
     def test_completed_check_needs_matching_pr_and_current_bot_evidence(self):
         for records in ([CLEAN], [FORMAL]):
@@ -60,6 +236,7 @@ class ReportTest(unittest.TestCase):
         ok, reason = report(self.api)
         self.assertFalse(ok)
         self.assertIn("incomplete coverage", reason)
+        self.assertNotIn("fallback", reason)
 
     def test_no_skipped_review_passes_even_for_a_lockfile_only_change(self):
         self.api.files.return_value = {"go.sum"}
@@ -69,7 +246,9 @@ class ReportTest(unittest.TestCase):
             output = {"title": reason, "summary": f"Result: Skipped - {reason}\n"}
             skip = dict(RUN, conclusion="skipped", output=output)
             self.api.get.return_value = [{"check_runs": [skip]}]
-            self.assertFalse(report(self.api)[0])
+            ok, message = report(self.api)
+            self.assertFalse(ok)
+            self.assertNotIn("fallback", message)
 
     def test_files_selected_but_explicitly_skipped_do_not_count(self):
         skipped = """
@@ -167,7 +346,10 @@ class ReportTest(unittest.TestCase):
 
     def test_retarget_or_rewrite_invalidates_an_earlier_run(self):
         self.api.reset_at.return_value = AT
-        self.assertFalse(report(self.api)[0])
+        ok, reason = report(self.api)
+        self.assertFalse(ok)
+        self.assertIn("full review", reason)
+        self.assertNotIn("fallback", reason)
         self.api.reset_at.return_value = ""
         self.assertFalse(report(self.api, expected_target="old")[0])
         self.assertFalse(report(self.api, expected_head=START)[0])
@@ -201,6 +383,20 @@ class ReportTest(unittest.TestCase):
         api.get = Mock(return_value={"files": [{}] * 300})
         with self.assertRaises(ValueError):
             api.files(START, END)
+
+    def test_truncated_comparison_still_identifies_fallback_merge_base(self):
+        del self.api.history
+        self.api.comments.return_value = [FALLBACK]
+        self.api.reports.return_value = [FALLBACK, CLEAN]
+        files = {"files": [{}] * 300}
+        history = {"files": [{}], "ahead_by": 251, "commits": [{"sha": END}] * 250}
+        for run, diff in ((AUTO_SKIP, files), (RUN, files), (RUN, history)):
+            with self.subTest(conclusion=run["conclusion"], paths=len(diff["files"])):
+                self.api.compare.return_value = {"merge_base_commit": {"sha": START}, **diff}
+                self.api.runs = Mock(return_value=[run])
+                ok, reason = report(self.api)
+                self.assertFalse(ok)
+                self.assertIn("issuecomment-73", reason)
 
 
 class RepositoryTest(unittest.TestCase):

@@ -60,7 +60,20 @@ class GitHub:
 
     def reports(self):
         yield from self.items(f"pulls/{self.number}/reviews")
-        yield from self.items(f"issues/{self.number}/comments")
+        yield from self.comments()
+
+    def comments(self):
+        return self.items(f"issues/{self.number}/comments")
+
+    def can_write(self, login, user_id):
+        if login == self.repo.partition("/")[0]:
+            return True
+        try:
+            result = self.get(f"collaborators/{quote(login, safe='')}/permission")
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return False
+        return (isinstance(result, dict) and result.get("permission") in ("write", "admin")
+                and isinstance(result.get("user"), dict) and result["user"].get("id") == user_id)
 
     def runs(self, sha):
         path = f"commits/{sha}/check-runs?filter=all&per_page=100"
@@ -90,7 +103,7 @@ class GitHub:
         diff = self.complete_comparison(revision.base, revision.head)
         commits = [item["sha"] for item in diff["commits"]]
         if len(commits) != diff["ahead_by"] or not commits or commits[-1] != revision.head:
-            raise ValueError("incomplete PR history")
+            raise UnverifiableRange("incomplete PR history")
         return diff["merge_base_commit"]["sha"], commits
 
     def is_target_range(self, start, end, target, merge_base):
