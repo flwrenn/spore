@@ -28,8 +28,10 @@ When the controller cannot prove which attempt owns a resource, it blocks every 
 
 - A waiting or completed job's attempt ID labels a present worker or workspace.
 - A worker or workspace that the host issued to a completed job is still present, whatever its label.
+- The host's issued allocation for a completed job is missing, lacks an ID, names another attempt or repeats an ID that a reservation holds. A job cancelled before dispatch needs no allocation.
 - A confirmed reservation differs from the host's issued allocation.
 - A pending attempt has a labeled resource but no host reply.
+- The host's reply for a pending attempt lacks an ID, names another attempt or repeats an ID that another reservation holds.
 - A pending attempt after the first one has a labeled resource or a host reply.
 - An attempt labels a resource outside its allocation, or a resource in its allocation has another label or no label.
 
@@ -39,7 +41,7 @@ Source: [`internal/controller/reconcile.go`](../internal/controller/reconcile.go
 
 ## History
 
-The history is the content of the controller's state file. It records the initial configuration, every applied event, one [reservation](#reservation) for each active job and the latest [revision](#revision). The controller rebuilds the scheduler state by replaying the events. `history.save` writes a `spore-controller-v1` header with a SHA-256 checksum. `load` rejects a file whose checksum or encoding differs. The file is separate from the CLI's `spore-v1` checkpoints. Use one writer per file. The file has no writer lock, and its event list only grows.
+The history is the content of the controller's state file. It records the initial configuration, every applied event, one [reservation](#reservation) for each active job and the latest [revision](#revision). The controller rebuilds the scheduler state by replaying the events. `history.save` writes a `spore-controller-v1` header with a SHA-256 checksum. `load` rejects a file whose checksum or encoding differs. The file is separate from the CLI's `spore-v1` checkpoints. Use one writer per file. The file has no writer lock. The host's [revision](#revision) check rejects a second writer. The event list only grows. [The delivery plan](../PLAN.md#restart-during-simulated-provisioning-and-cleanup) lists the limits of the file.
 
 Source: [`internal/controller/controller.go`](../internal/controller/controller.go), `history` and `history.replay`. [`internal/controller/file.go`](../internal/controller/file.go), `history.encode`, `history.save` and `load`.
 
@@ -51,7 +53,7 @@ Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `Inventory` and `
 
 ## Issued allocation
 
-An issued allocation is the host's own record of a reply to `Provision` or `ProvisionAt`. The host keeps the record after cleanup, so a retry gets the original reply. `IssuedAllocations` returns a copy of every record, and a bound host returns it only at the current revision. The controller treats a present resource as an attempt's only when the host issued it to that attempt and its owner label names that attempt. A label alone is not enough. The controller also uses issued allocations to confirm a new reply and to check the resources of a pending attempt whose reply was lost. It also uses them to check that the resources of completed jobs are gone.
+An issued allocation is the host's own record of a reply to `Provision` or `ProvisionAt`. The host keeps the record after cleanup, so a retry gets the original reply. The controller blocks every slot release if the record of a completed job is gone. `IssuedAllocations` returns a copy of every record, and a bound host returns it only at the current revision. The controller treats a present resource as an attempt's only when the host issued it to that attempt and its owner label names that attempt. A label alone is not enough. The controller also uses issued allocations to confirm a new reply and to check the resources of a pending attempt whose reply was lost. It also uses them to check that the resources of completed jobs are gone.
 
 Source: [`internal/hosts/host.go`](../internal/hosts/host.go), `Host.IssuedAllocations` and `Host.ProvisionAt`. [`internal/hosts/fake.go`](../internal/hosts/fake.go), `Fake.IssuedAllocations` and `Fake.ProvisionAt`. [`internal/controller/controller.go`](../internal/controller/controller.go), `Controller.Provision`. [`internal/controller/reconcile.go`](../internal/controller/reconcile.go), `Controller.inventory`.
 
