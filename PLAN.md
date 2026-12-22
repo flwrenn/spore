@@ -81,7 +81,7 @@ The [controller glossary](docs/glossary.md) defines the terms in this section. T
 
 `Create` needs a fake that has never issued an allocation. Cleanup removes the resources but keeps the original reply for retries. Once the fake has a controller history, it accepts provisioning requests only at the current revision.
 
-To resume an older file without a revision, call `Open` on its original, unbound fake. The controller checks confirmed allocations against the fake's records and rejects unrelated allocations before writing the first revision. Only the first pending attempt may already have a pair from a lost reply. Matching records alone cannot prove which host issued them.
+To resume an older file without a revision, copy the file first, then call `Open` on its original, unbound fake. The controller checks confirmed allocations against the fake's records and rejects unrelated allocations before writing the first revision. Only the first pending attempt may already have a pair from a lost reply. Matching records alone cannot prove which host issued them.
 
 `Apply` saves the event and every slot it reserves before `Provision` requests any workers. `Provision` saves each worker and workspace ID before requesting the next pair.
 
@@ -96,8 +96,13 @@ Run `go test -v ./internal/controller` to exercise both interruptions. The fake 
 The state file has these limits.
 
 - **Power loss.** Each save syncs the new file, publishes it under its final name, then syncs the directory. Windows cannot sync a directory, so a power cut there can lose the latest save.
-- **Interrupted save.** The host records a new revision only after the save succeeds. If the directory sync fails or power is lost between those two steps, the file is one revision ahead of the host. After a restart, `Open` refuses the file. A retry in the same process repairs an existing file. If the save was creating the file, delete it and create it again.
+- **Interrupted save.** The host records a new revision only after the save succeeds. If the directory sync fails or power is lost between those two steps, the file is one revision ahead of the host and `Open` refuses it.
+  - If the controller is still running, retry the call that failed. The next save repairs the file.
+  - If `Create` failed, delete the new file and create it again.
+  - If `Open` failed while upgrading an older file without a revision, restore the original from a copy and open it again.
+  - After any other restart, there is no recovery step yet. P4 has to choose one.
 - **Second writer.** The file has no lock. The host's revision check rejects a controller with an outdated copy at its next save or worker request. The fake does not guard against two saves that overlap. P4 requires that of the real host.
+- **Downgrade.** An older build that does not store the IDs of completed jobs refuses a file that contains them.
 - **Growth.** The file keeps every event, and the IDs of each completed job, at about 220 bytes per job. The pilot does not compact it. In a local test on macOS ARM64, a save took about 11 ms after 100 jobs and 16 ms after 4,000. Revisit this with the job counts from the shared pilot.
 
 ## P3 · Keep repository access under each owner's control
