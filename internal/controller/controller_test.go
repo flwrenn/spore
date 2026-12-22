@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -277,6 +278,26 @@ func TestFailedWritesStopDispatch(t *testing.T) {
 	if !slices.Equal(h.requests, []hosts.AttemptID{"A", "A", "B"}) || len(h.Present.Workers) != 2 || len(h.Present.Workspaces) != 2 {
 		t.Fatalf("requests %v, inventory %+v", h.requests, h.Present)
 	}
+}
+
+func TestUnsyncableDirectoryStopsSaveBeforeItChangesTheFile(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs directory permissions that apply to this user")
+	}
+	h := new(host)
+	c, path := create(t, h)
+	dir := filepath.Dir(path)
+	check(t, os.Chmod(dir, 0300)) // files can be replaced, but the directory cannot be opened
+	t.Cleanup(func() { os.Chmod(dir, 0700) })
+	if err := c.Apply("enqueue A alice web"); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("saved without syncing the directory: %v", err)
+	}
+	check(t, os.Chmod(dir, 0700))
+	c = reopen(t, path, h)
+	if s := c.Snapshot(); len(s.Active)+len(s.Waiting) != 0 {
+		t.Fatalf("kept an event after a failed save: %+v", s)
+	}
+	apply(t, c, "enqueue A alice web")
 }
 
 func TestHostUnavailableBlocksNewEvents(t *testing.T) {
