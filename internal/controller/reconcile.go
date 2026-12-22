@@ -58,7 +58,7 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 	inv := inventory{present, claims(present.Workers), claims(present.Workspaces)}
 	for _, job := range s.Waiting {
 		id := hosts.AttemptID(job.ID)
-		if inv.workerClaims[id]+inv.diskClaims[id] != 0 {
+		if _, ok := issued[id]; ok || inv.workerClaims[id]+inv.diskClaims[id] != 0 {
 			return inventory{}, fmt.Errorf("waiting job %q: %w", id, hosts.ErrOwnership)
 		}
 	}
@@ -68,11 +68,12 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 			return inventory{}, fmt.Errorf("completed job %q: %w", id, hosts.ErrOwnership)
 		}
 		a, ok := issued[id]
-		if !ok && job.Diagnostics == "skipped" {
-			continue // cancelled before dispatch
+		unrequested := job.Diagnostics == "skipped" // cancelled before dispatch
+		if unrequested && !ok {
+			continue
 		}
 		released, kept := c.saved.Released[id]
-		if (kept && a != released) || !c.saved.validAllocation(id, a) {
+		if unrequested || (kept && a != released) || (!kept && !c.saved.validAllocation(id, a)) {
 			return inventory{}, fmt.Errorf("record of completed job %q: %w", id, hosts.ErrOwnership)
 		}
 		if err := inv.check(a); err != nil {

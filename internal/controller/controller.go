@@ -237,6 +237,11 @@ func (h history) validAllocation(id hosts.AttemptID, a hosts.Allocation) bool {
 			return false
 		}
 	}
+	for other, released := range h.Released {
+		if other != id && (released.Worker == a.Worker || released.Workspace == a.Workspace) {
+			return false
+		}
+	}
 	return true
 }
 
