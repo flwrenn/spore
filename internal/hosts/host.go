@@ -26,6 +26,7 @@ func (id AttemptID) Valid() bool {
 }
 
 // An Allocation binds an attempt to the IDs issued by one host, even after cleanup.
+// A host never issues the same worker or workspace ID to another attempt.
 type Allocation struct {
 	Attempt   AttemptID
 	Worker    WorkerID
@@ -53,6 +54,7 @@ type Host interface {
 	// CheckHistory compares the controller's revision with the host's local
 	// record, even when inventory is unavailable. Only an unbound host accepts
 	// an empty revision. If save is supplied, advance only after it succeeds.
+	// Hold off other callers meanwhile, so one revision is never saved twice.
 	CheckHistory(current Revision, save func(next Revision) error) error
 	// Provision is for standalone requests on an unbound host.
 	Provision(context.Context, AttemptID) (Allocation, error)

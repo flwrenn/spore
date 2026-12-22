@@ -81,7 +81,7 @@ The [controller glossary](docs/glossary.md) defines the terms in this section. T
 
 `Create` needs a fake that has never issued an allocation. Cleanup removes the resources but keeps the original reply for retries. Once the fake has a controller history, it accepts provisioning requests only at the current revision.
 
-To resume an older file without a revision, call `Open` on its original, unbound fake. The controller checks confirmed allocations against the fake's records and rejects unrelated allocations before writing the first revision. Only the first pending attempt may already have a pair from a lost reply. Matching records alone cannot prove which host issued them.
+To resume an older file without a revision, copy the file first, then call `Open` on its original, unbound fake. The controller checks confirmed allocations against the fake's records and rejects unrelated allocations before writing the first revision. Only the first pending attempt may already have a pair from a lost reply. Matching records alone cannot prove which host issued them.
 
 `Apply` saves the event and every slot it reserves before `Provision` requests any workers. `Provision` saves each worker and workspace ID before requesting the next pair.
 
@@ -89,9 +89,21 @@ After a controller interruption, call `Open` with the same fake host, then `Reco
 
 The CLI accepts `cleanup A1 ok` as a simulated outcome. The controller requires fresh evidence that both resources are gone. If A1's VM disappears during cleanup and its disk remains, `Reconcile` quarantines A1's slot. Other verified slots stay usable. On a one-slot host, B1 waits. After the fake host removes the disk, reconciliation releases the slot and reserves it for B1 ahead of A2.
 
-Reconciliation never deletes resources. Stale inventory or conflicting ownership blocks new starts. Before releasing any slot, the controller checks pending claims against the fake's issued IDs. It also checks those IDs for completed jobs, even if a leftover disk's owner label changed or disappeared. Verify ownership and resolve the discrepancy on the host before retrying reconciliation.
+Reconciliation never deletes resources. Stale inventory or conflicting ownership blocks new starts. Before releasing any slot, the controller checks pending claims against the fake's issued IDs. It also checks those IDs for completed jobs, even if a leftover disk's owner label changed or disappeared. The state file keeps the worker and disk IDs of each completed job. If the host's issued record for that job is missing or differs, no slot is released. A job cancelled before dispatch has no record. Verify ownership and resolve the discrepancy on the host before retrying reconciliation.
 
-Run `go test -v ./internal/controller` to exercise both interruptions. The fake stays in memory across controller restarts. The state file has no writer lock and grows with the event history. These checks cover controller interruption. Recovery after host power loss remains open.
+Run `go test -v ./internal/controller` to exercise both interruptions. The fake stays in memory across controller restarts. These checks cover controller interruption. Recovery after host power loss remains open.
+
+The state file has these limits.
+
+- **Power loss.** Each save syncs the new file, publishes it under its final name, then syncs the directory. Windows cannot sync a directory, so a power cut there can lose the latest save.
+- **Interrupted save.** The host records a new revision only after the save succeeds. If the directory sync fails or power is lost between those two steps, the file is one revision ahead of the host and `Open` refuses it.
+  - If the controller is still running, retry the call that failed. Its next successful save repairs the file. A `Reconcile` that finds nothing new to record does not save.
+  - If `Create` failed, delete the new file and create it again.
+  - If `Open` failed while upgrading an older file without a revision, restore the original from a copy and open it again.
+  - After any other restart, there is no recovery step yet. P4 has to choose one.
+- **Second writer.** The file has no lock. The host's revision check rejects a controller with an outdated copy at its next save or worker request. The fake does not guard against two saves that overlap. P4 requires that of the real host.
+- **Downgrade.** An older build that does not store the IDs of completed jobs refuses a file that contains them.
+- **Growth.** The file keeps every event, and the IDs of each completed job, at about 220 bytes per job. The pilot does not compact it. In a local test on macOS ARM64, a save took about 11 ms after 100 jobs and 16 ms after 4,000. Revisit this with the job counts from the shared pilot.
 
 ## P3 · Keep repository access under each owner's control
 
@@ -111,6 +123,7 @@ Run `go test -v ./internal/controller` to exercise both interruptions. The fake 
 - [ ] Unit check. Simulate missing disks, stale responses, log export failure and restart during teardown. Verify the service preserves unrelated resources and quarantines unverified slots.
 - [ ] Live check. Run a failing job with a unique marker. Prove that the next worker cannot read it. Check VM inventory, disposable volumes, snapshots and backups. [TrueNAS 25.10 VM deletion](https://api.truenas.com/v25.10/api_methods_vm.delete.html) leaves disks by default. Check the installed version before using its API.
 - [ ] Performance check. Record idle managed storage and the NAS owner's normal service metric first. After repeated success, failure and cancellation, fail on any extra disposable disk, any diagnostic quota breach or any violation of the owner's service threshold.
+- [ ] Keep the controller's revision and every issued allocation on the real host across power loss. Never reuse a worker or workspace ID, even after cleanup. Verify that only one of two controllers can save from the same revision. Choose how the operator recovers a state file that is one revision ahead of the host.
 - [ ] Pause every new start when a slot is quarantined, as the leaked-resource design choice requires. Resume only on an explicit operator `resume` after fresh inventory shows that the worker and disk of every quarantined slot are gone.
 
 ## P5 · Test two owners on one real slot

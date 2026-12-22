@@ -58,7 +58,7 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 	inv := inventory{present, claims(present.Workers), claims(present.Workspaces)}
 	for _, job := range s.Waiting {
 		id := hosts.AttemptID(job.ID)
-		if inv.workerClaims[id]+inv.diskClaims[id] != 0 {
+		if _, ok := issued[id]; ok || inv.workerClaims[id]+inv.diskClaims[id] != 0 {
 			return inventory{}, fmt.Errorf("waiting job %q: %w", id, hosts.ErrOwnership)
 		}
 	}
@@ -67,10 +67,17 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 		if inv.workerClaims[id]+inv.diskClaims[id] != 0 {
 			return inventory{}, fmt.Errorf("completed job %q: %w", id, hosts.ErrOwnership)
 		}
-		if a, ok := issued[id]; ok {
-			if err := inv.check(a); err != nil {
-				return inventory{}, err
-			}
+		a, ok := issued[id]
+		unrequested := job.Diagnostics == "skipped" // cancelled before dispatch
+		if unrequested && !ok {
+			continue
+		}
+		released, kept := c.saved.Released[id]
+		if unrequested || (kept && a != released) || (!kept && !c.saved.validAllocation(id, a)) {
+			return inventory{}, fmt.Errorf("record of completed job %q: %w", id, hosts.ErrOwnership)
+		}
+		if err := inv.check(a); err != nil {
+			return inventory{}, err
 		}
 	}
 	// Provision saves each reply before the next request. Only the first
@@ -85,7 +92,7 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 			if !ok && inv.workerClaims[id]+inv.diskClaims[id] == 0 {
 				continue
 			}
-			if !ok || pending > 1 {
+			if !ok || pending > 1 || !c.saved.validAllocation(id, reply) {
 				return inventory{}, fmt.Errorf("pending job %q: %w", id, hosts.ErrOwnership)
 			}
 			a = &reply
