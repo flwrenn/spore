@@ -71,7 +71,8 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 		if !ok && job.Diagnostics == "skipped" {
 			continue // cancelled before dispatch
 		}
-		if !c.saved.validAllocation(id, a) {
+		released, kept := c.saved.Released[id]
+		if (kept && a != released) || !c.saved.validAllocation(id, a) {
 			return inventory{}, fmt.Errorf("record of completed job %q: %w", id, hosts.ErrOwnership)
 		}
 		if err := inv.check(a); err != nil {

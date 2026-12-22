@@ -36,6 +36,8 @@ type history struct {
 	Initial      config.Config                         `json:"initial"`
 	Events       []string                              `json:"events"`
 	Reservations map[hosts.AttemptID]*hosts.Allocation `json:"reservations"` // nil until the host reply is saved
+	// Released keeps the allocation of each completed job. Older files lack it.
+	Released map[hosts.AttemptID]hosts.Allocation `json:"released,omitempty"`
 }
 
 // Create starts a lifecycle simulation and refuses to replace an existing file.
@@ -166,6 +168,13 @@ func (c *Controller) record(events ...string) error {
 	for _, job := range active {
 		id := hosts.AttemptID(job.ID)
 		next.Reservations[id] = c.saved.Reservations[id]
+	}
+	next.Released = make(map[hosts.AttemptID]hosts.Allocation)
+	maps.Copy(next.Released, c.saved.Released)
+	for id, a := range c.saved.Reservations {
+		if _, held := next.Reservations[id]; !held {
+			next.Released[id] = *a
+		}
 	}
 	if err := next.save(c.host, c.path, os.Rename); err != nil {
 		return err
