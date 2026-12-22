@@ -67,10 +67,15 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 		if inv.workerClaims[id]+inv.diskClaims[id] != 0 {
 			return inventory{}, fmt.Errorf("completed job %q: %w", id, hosts.ErrOwnership)
 		}
-		if a, ok := issued[id]; ok {
-			if err := inv.check(a); err != nil {
-				return inventory{}, err
-			}
+		a, ok := issued[id]
+		if !ok && job.Diagnostics == "skipped" {
+			continue // cancelled before dispatch
+		}
+		if !c.saved.validAllocation(id, a) {
+			return inventory{}, fmt.Errorf("record of completed job %q: %w", id, hosts.ErrOwnership)
+		}
+		if err := inv.check(a); err != nil {
+			return inventory{}, err
 		}
 	}
 	// Provision saves each reply before the next request. Only the first
@@ -85,7 +90,7 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 			if !ok && inv.workerClaims[id]+inv.diskClaims[id] == 0 {
 				continue
 			}
-			if !ok || pending > 1 {
+			if !ok || pending > 1 || !c.saved.validAllocation(id, reply) {
 				return inventory{}, fmt.Errorf("pending job %q: %w", id, hosts.ErrOwnership)
 			}
 			a = &reply
