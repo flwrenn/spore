@@ -2,8 +2,9 @@
 
 GitHub decides which approvals and objections stand. An objection to this head always counts, however old it is, and so
 does a report that CodeRabbit left files out of any commit, because its next review reads only what changed since. An
-approval counts only if its review began after the last change of target. The owner's panel stands in only when
-CodeRabbit was asked and has never finished a review of this head, or approved it but left files out.
+approval doesn't say which target it is for, so a head that CodeRabbit started to review before its target or history
+changed needs a push. The owner's panel stands in only when CodeRabbit was asked and has never finished a review of this
+head, or approved it but left files out.
 """
 
 import argparse
@@ -138,13 +139,17 @@ def decide(pull, reset, reviews, comments, runs, earlier, now):
     head, owner = pull.head, pull.repo.partition("/")[0]
     bot, person = ("Bot", "coderabbitai"), ("User", owner)
     approvals = {by: at for by, state, commit, at in pull.verdicts if state == "APPROVED" and commit == head}
-    approved = approvals.get(bot, "")
+    # An approval doesn't say which target it is for, and it can arrive after its check ended, however that ended.
+    outdated = any(run["started_at"] <= reset and run["conclusion"] != "skipped" for run in runs)
+    approved = "" if outdated else approvals.get(bot, "")
     mine = approvals.get(person, "")
     accepted = mine if mine > reset and pull.author != owner else ""
 
     refused_at, why = withheld(comments, head)
     if refused_at and refused_at >= max(approved, accepted):
         return Answer.OWNER_DECIDES, f"{WITHHELD} this head. {why}"
+    if outdated and not accepted:
+        return Answer.FINDINGS, "CodeRabbit began to review this head before its target or history changed. Push first."
     if any(run["status"] != "completed" and run["started_at"] > before(now, FINISH) for run in runs):
         return Answer.WAITING, "CodeRabbit is still reviewing this head."
     objectors = [by[1] for by, state, *_ in pull.verdicts if state == "CHANGES_REQUESTED" and by in (bot, person)]
@@ -159,9 +164,7 @@ def decide(pull, reset, reviews, comments, runs, earlier, now):
     finished = [run["started_at"] for run in runs if run["conclusion"] == "success"]
     published = [r["submitted_at"] for r in reviews
                  if bot_body(r) and r["commit_id"] == head and r["state"] != "APPROVED"]
-    # A review that was running when the target changed can still approve the old diff until its check ends, if ever.
-    late = max((run["completed_at"] or "never" for run in runs if run["started_at"] <= reset), default="")
-    valid = approved > late and any(reset < started < approved for started in finished)
+    valid = any(started < approved for started in finished)
     if any(at >= approved for at in published) if valid else published or finished:
         return Answer.FINDINGS, "CodeRabbit reviewed this head, and no approval that still counts came after."
     if valid:

@@ -50,14 +50,14 @@ The script exits 0 only when the head has the review it needs. If it prints no a
 
 CodeRabbit has three minutes to start a review after the request. All of 64 past reviews started within that time. If none has started, CodeRabbit counts as unavailable, whatever the reason. So does a review that still runs after 30 minutes. If CodeRabbit has already reviewed the head, it isn't unavailable, and a panel can't replace its approval.
 
-After a change of target branch, an old approval of the head no longer counts, but an old objection does.
+If the pull request gets another target branch after CodeRabbit started to review the head, or somebody force-pushes the target, push a new head before you request it again, for example by a rebase onto the target. The script can't tell which target an approval is for. Ordinary new commits on the target don't need a push.
 
-The script can't notice a file that CodeRabbit missed without saying so.
+The script can't notice a file that CodeRabbit missed without saying so, or a warning that CodeRabbit deleted or posts after the check.
 
 ## Merge
 
 1. Merge only when the author asks for it. The project's required tests must pass and every conversation must be resolved.
-2. Pin the head that you checked. Pass it as `expectedHeadSha` in T3 or `--match-head-commit` in GitHub CLI. Keep auto-merge off. GitHub can't pin the target branch, so look at it again right before you merge. If the head or the target branch changed, go back to step 4 of the [routine](#review-routine).
+2. Pin the head that you checked. Pass it as `expectedHeadSha` in T3 or `--match-head-commit` in GitHub CLI. Keep auto-merge off. GitHub can't pin the target branch, so look at it again right before you merge. If the target branch changed, push a new head. After any new head, go back to step 4 of the [routine](#review-routine).
 
 > [!WARNING]
 > The owner's merge skips the approval rule without a prompt, even when CodeRabbit objected. GitHub shows both cases as a missing approval. Always check the answer first.
