@@ -153,7 +153,6 @@ class ApprovalTest(unittest.TestCase):
             "someone without write access objects": (
                 [APPROVED, verdict("CHANGES_REQUESTED", 5, by=("User", "stranger"))], [], REVIEWED),
             "reviewed again without anything to say": ([verdict("APPROVED", 50)], [], [push(70), run(60), run(30)]),
-            "after a retarget and a new review": ([verdict("APPROVED", 10)], [], [push(80), run(75), run(15)]),
             "a stranger imitates CodeRabbit": ([APPROVED], [comment(notice()["body"], 5, STRANGER)], REVIEWED),
         }, timeline=[{"event": "base_ref_changed", "created_at": ago(65)}])
 
@@ -163,12 +162,8 @@ class ApprovalTest(unittest.TestCase):
                 ("older head", ([verdict("APPROVED", commit=OLD)], [], REVIEWED), {}),
                 ("another reviewer", ([verdict("APPROVED", by=("User", "stranger"))], [], REVIEWED), contributor),
                 ("a user named like the bot", ([verdict("APPROVED", by=("User", "coderabbitai"))], [], REVIEWED), {}),
-                ("from a review of the old target", ([verdict("APPROVED", 26)], [], [push(60), run(40)]),
-                 {"timeline": RETARGETED}),
-                ("from a review of the old target that overlaps a new one",
-                 ([verdict("APPROVED", 27)], [], [run(31), run(29)]), {"timeline": RETARGETED}),
-                ("from a review of the old target that never ended",
-                 ([verdict("APPROVED", 20)], [], [pending(50), run(29)]), {"timeline": RETARGETED}),
+                ("carried over by GitHub to a rebased head", ([APPROVED], [], [push(10)]), {}),
+                ("carried over, then reviewed without approving", ([verdict("APPROVED", 50)], [], [run(25)]), {}),
                 ("before newer findings", ([APPROVED], [review(10)], REVIEWED), {}),
                 ("findings in the same second", ([verdict("APPROVED")], [review(20)], REVIEWED), {}),
                 ("while CodeRabbit reviews again", ([APPROVED], [], [*REVIEWED, pending(2)]), {}),
@@ -177,11 +172,28 @@ class ApprovalTest(unittest.TestCase):
                 ("GitHub counts another objection", ([APPROVED], [], REVIEWED), {"decision": "CHANGES_REQUESTED"})):
             with self.subTest(name):
                 self.assertNotIn(self.ask(*case, **more)[0], ("APPROVED", "PANEL_COUNTS"))
+
+    def test_a_head_reviewed_for_another_target_needs_a_push(self):
+        # The approval can come from either review, so its time doesn't matter.
+        both = [verdict("APPROVED", 10)], [request(20), panel()]
         for event in ("base_ref_changed", "automatic_base_change_succeeded", "base_ref_force_pushed",
                       "head_ref_force_pushed"):
             with self.subTest(event):
                 timeline = [{"event": event, "created_at": ago(30)}]
-                self.assertEqual(self.ask([verdict("APPROVED", 35)], [], [run(40)], timeline=timeline)[0], "FINDINGS")
+                self.assertEqual(self.ask(*both, [run(40), run(15)], timeline=timeline)[0], "FINDINGS")
+        self.each("FINDINGS", {
+            "in the same second": (*both, [run(30), run(15)]),
+            "and that check failed": (*both, [failure(40), run(15)]),
+            "and that check was cancelled": (*both, [run(40, "cancelled"), run(15)]),
+            "and that review still runs": ([], [], [pending(31)]),
+            "and that review never ended": ([], [request(20), panel()], [pending(70)]),
+        }, timeline=RETARGETED)
+        self.assertEqual(self.ask(*both, [push(40), run(15)], timeline=RETARGETED)[0], "APPROVED")
+        mine = verdict("APPROVED", 29, by=("User", "octo"))
+        self.assertEqual(self.ask([mine], [], [run(40)], author=HUMAN, timeline=RETARGETED)[0], "APPROVED")
+        # A late approval for the old target doesn't answer a risk that CodeRabbit named for the new one.
+        late = [mine, verdict("APPROVED", 20)], [notice(25)], [run(40), run(28)]
+        self.assertEqual(self.ask(*late, author=HUMAN, timeline=RETARGETED)[0], "OWNER_DECIDES")
 
     def test_a_withheld_approval_is_the_owners_decision(self):
         answer, reason = self.ask([], [notice()], REVIEWED)
@@ -225,15 +237,6 @@ class ApprovalTest(unittest.TestCase):
             "findings, and the check failed": ([], [review(8), request(10), panel()], [push(60), failure(9)]),
             "incomplete coverage": ([], later, [push(60), run(30, summary=PARTIAL)]),
         })
-        # CodeRabbit is available if it has reviewed this head, even for another target.
-        self.each("FINDINGS", {
-            "approved for the old target, then reviewed without approving": (
-                [verdict("APPROVED", 35)], [request(20), panel()], [push(60), run(40), run(18)]),
-            "the old target's approval arrived late, then reviewed without approving": (
-                [verdict("APPROVED", 26)], [request(20), panel()], [push(60), run(38), run(15)]),
-            "reviewed only for the old target": ([], [review(36), *later], [push(60), run(40)]),
-            "approved only for the old target": ([verdict("APPROVED", 35)], later, [push(60), run(40)]),
-        }, timeline=RETARGETED)
 
     def test_the_owners_approval_settles_a_contributors_head(self):
         mine = verdict("APPROVED", 5, by=("User", "octo"))
