@@ -1,19 +1,23 @@
-## What changed and why?
+## Why
 
-Describe the problem and the change. Link a related issue if there is one.
+<!-- Describe the problem. Link a related issue if there is one. -->
 
-## How did you verify it?
+## What changed
 
-List the checks you ran and what you observed. Mention anything you couldn't test. Use synthetic examples and omit private logs, repository names, host addresses, and credentials.
+<!-- Name the observable change. If a policy or design choice changed, link to the project owner's decision or say what still needs approval. -->
+
+## Scope
+
+<!-- What did you leave out? Remove this section if nothing. -->
 
 ## Impact on shared hosts
 
-Describe any effect on capacity, cleanup, credentials, or isolation. Remove this section if it doesn't apply.
+<!-- Describe any effect on capacity, cleanup, credentials or isolation. Remove this section if it doesn't apply. -->
 
-## Decisions (optional)
+## Verification
 
-Which policy or design choice changes? Link to the project owner's decision in the issue, or say what still needs approval.
+- Automated checks, including `make verify` and the result:
+- What the author personally tried and observed:
+- What remains unverified:
 
-## Review findings (optional)
-
-Which findings changed the implementation? Explain any substantive finding you declined and why.
+<!-- Use synthetic examples. Keep private logs, repository names, host addresses and credentials out of the PR. -->
