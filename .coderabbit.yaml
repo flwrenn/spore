@@ -10,5 +10,9 @@ reviews:
     base_branches: [".*"]
     auto_incremental_review: false
     auto_pause_after_reviewed_commits: 0
+  auto_approvals:
+    enabled: true
+    allow_author_approval: false
+    max_merge_risk: low
   path_filters:
     - "**/*.sum"

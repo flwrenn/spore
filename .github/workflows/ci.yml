@@ -34,6 +34,9 @@ jobs:
       - name: Check formatting, vet, test and run demonstrations
         if: runner.os == 'Linux'
         run: make verify
+      - name: Test the review check
+        if: runner.os == 'Linux'
+        run: python3 -B -m unittest discover -s .github/review
       - name: Test
         if: runner.os != 'Linux'
         run: go test -count=1 ./...
