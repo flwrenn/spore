@@ -56,8 +56,10 @@ The script can't notice a file that CodeRabbit missed without saying so, or a wa
 
 ## Merge
 
-1. Merge only when the author asks for it. The project's required tests must pass and every conversation must be resolved.
-2. Pin the head that you checked. Pass it as `expectedHeadSha` in T3 or `--match-head-commit` in GitHub CLI. Keep auto-merge off. GitHub can't pin the target branch, so look at it again right before you merge. If the target branch changed, push a new head. After any new head, go back to step 4 of the [routine](#review-routine).
+1. Merge only when the author asks for it. The required `check` must pass and every conversation must be resolved. The pull request doesn't have to be up to date with `main`.
+2. Pin the head that you checked. Pass it as `expectedHeadSha` in T3 or `--match-head-commit` in GitHub CLI. Keep auto-merge off. GitHub can't pin the target branch, so look at it again right before you merge. If the pull request has another target now, push a new head. After any new head, go back to step 4 of the [routine](#review-routine).
+3. Merge by rebase. Each commit lands on `main` as it is, so each one needs a message in the project's format.
+4. `check` runs again on `main`. Before the next merge, look at every run there since the last one that passed. If one failed, fix or revert first. A run that hasn't finished doesn't hold up the next merge. The commit check accepts Git's own title for a revert.
 
 > [!WARNING]
 > The owner's merge skips the approval rule without a prompt, even when CodeRabbit objected. GitHub shows both cases as a missing approval. Always check the answer first.

@@ -46,9 +46,11 @@ go test -count=1 ./...
 
 If you changed `.github/review/`, also run `python3 -B -m unittest discover -s .github/review`. For documentation changes, try the relevant steps and check the links.
 
-Write each commit subject as `type(scope): summary`, such as `fix(controller): keep a slot until its disk is gone`. Use `feat`, `fix`, `test`, `refactor`, `perf`, `docs`, `ci` or `chore` for the type. Use the package or area for the scope, such as `controller`, `hosts`, `scheduler`, `cli` or `scripts`. Leave out the scope for a change that spans the repository, such as `docs: …`. For a bug fix, commit a failing test first as `test(scope): reproduce …`, then the fix that makes it pass.
+Write each commit subject as `type(scope): summary`, such as `fix(controller): keep a slot until its disk is gone`. Start the summary in lowercase and keep the subject within 72 characters. Say why in the body, after a blank line. Use `feat`, `fix`, `test`, `docs`, `refactor`, `perf`, `style`, `build`, `ci` or `chore` for the type. Use the package or area for the scope, such as `controller`, `hosts`, `scheduler`, `cli` or `scripts`. Leave out the scope for a change that spans the repository, such as `docs: …`. For a bug fix, commit a failing test first as `test(scope): reproduce …`, then the fix that makes it pass. CI checks the format. To check it yourself, run `git fetch https://github.com/flwrenn/spore main`, then `scripts/commit-lint.sh FETCH_HEAD..HEAD`. In a fork, `origin/main` can be out of date.
 
-Push your branch to your fork and open a pull request against `flwrenn/spore` on `main`. Describe the problem, how you verified the change, and any checks you couldn't run. GitHub hosts the [CI jobs](.github/workflows/ci.yml). Keep public pull requests off private runners.
+Pull requests merge by rebase, so each commit lands on `main` as you wrote it. Never merge `main` into your branch. Rebase onto it when you need a change from it or have a conflict. Your branch doesn't have to be up to date with `main` otherwise.
+
+Push your branch to your fork and open a pull request against `flwrenn/spore` on `main`. Write its title in the commit format, and fill in the template. Name any checks you couldn't run. GitHub hosts the [CI jobs](.github/workflows/ci.yml). Keep public pull requests off private runners.
 
 A pull request into `main` needs an approval from CodeRabbit or the project owner. When yours is ready to merge, follow the [review routine](.github/review/README.md#if-you-are-not-the-owner).
 
