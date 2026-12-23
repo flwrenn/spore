@@ -11,7 +11,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A pull request drops its older run. Every merge into main keeps its own, also beside a manual run.
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -23,6 +24,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+    # GitHub gives the three systems one result together, so each one also records its own.
+    outputs:
+      ubuntu-latest: ${{ steps.passed.outputs.ubuntu-latest }}
+      windows-latest: ${{ steps.passed.outputs.windows-latest }}
+      macos-latest: ${{ steps.passed.outputs.macos-latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,6 +49,12 @@ jobs:
       - name: Build Spore
         if: runner.os != 'Linux'
         run: go build ./cmd/spore
+      - name: Record that this system passed
+        id: passed
+        shell: bash
+        run: echo "$SYSTEM=success" >> "$GITHUB_OUTPUT"
+        env:
+          SYSTEM: ${{ matrix.os }}
 
   minimum-go:
     name: minimum Go (ubuntu-latest)
@@ -63,3 +75,21 @@ jobs:
         run: |
           go vet ./...
           go test -race -count=1 ./...
+
+  # The one check that branch rules require. GitHub counts a skipped check as passing, so this job always runs.
+  check:
+    if: always() && github.event.repository.visibility == 'public'
+    needs: [verify, minimum-go]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to pass
+        run: |
+          echo "verify: $VERIFY, Ubuntu: $UBUNTU, Windows: $WINDOWS, macOS: $MACOS, minimum Go: $MINIMUM_GO"
+          test "$VERIFY $UBUNTU $WINDOWS $MACOS $MINIMUM_GO" = "success success success success success"
+        env:
+          VERIFY: ${{ needs.verify.result }}
+          UBUNTU: ${{ needs.verify.outputs.ubuntu-latest }}
+          WINDOWS: ${{ needs.verify.outputs.windows-latest }}
+          MACOS: ${{ needs.verify.outputs.macos-latest }}
+          MINIMUM_GO: ${{ needs.minimum-go.result }}
