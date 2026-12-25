@@ -14,8 +14,8 @@ import (
 func WriteCheckpoint(path string, data []byte, publish func(string, string) error) error {
 	// filepath.Dir would drop "link/.." and could name another directory.
 	parent, _ := filepath.Split(path)
-	if parent == "" {
-		parent = "."
+	if parent == filepath.VolumeName(path) {
+		parent += "." // CreateTemp would turn a bare C: into the drive root.
 	}
 	tmp, err := os.CreateTemp(parent, ".tmp-*.spore")
 	if err != nil {

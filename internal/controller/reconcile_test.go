@@ -72,7 +72,7 @@ func TestRestartDuringCleanup(t *testing.T) {
 			c = openOnly(t, path, h)
 			s := c.Snapshot()
 			if held, ok := c.Allocation("A1"); !ok || held != a || len(s.Active) != 1 ||
-				s.Active[0].Phase != phase || len(s.Completed) != 0 ||
+				s.Active[0].Phase != phase || s.Paused != (phase == "quarantined") || len(s.Completed) != 0 ||
 				len(s.Waiting) != 2 || s.Waiting[1].ID != "B1" || !reflect.DeepEqual(h.Present, before) {
 				t.Fatalf("reservation %+v, queue %+v, inventory %+v", held, s, h.Present)
 			}
@@ -85,6 +85,12 @@ func TestRestartDuringCleanup(t *testing.T) {
 
 			check(t, h.Cleanup(t.Context(), a))
 			c = reopen(t, path, h)
+			if phase == "quarantined" {
+				if got := c.Snapshot(); !got.Paused || len(got.Active) != 0 || !slices.Equal(got.Waiting, s.Waiting) {
+					t.Fatalf("after releasing quarantine: %+v", got)
+				}
+				check(t, c.Apply("resume"))
+			}
 			c = openOnly(t, path, h)
 			want := c.Snapshot()
 			if len(want.Completed) != 1 || want.Completed[0].ID != "A1" ||
@@ -159,11 +165,18 @@ func TestReconcileChecksAllReservationsBeforeRelease(t *testing.T) {
 	delete(h.Present.Workspaces, "extra")
 	check(t, c.Reconcile(t.Context()))
 	check(t, c.Provision(t.Context()))
-	s := reopen(t, path, h).Snapshot()
-	if !slices.Equal(h.requests, []hosts.AttemptID{"A", "B", "C"}) ||
-		len(s.Active) != 2 || s.Active[0].ID != "B" || s.Active[0].Phase != "quarantined" ||
+	c = reopen(t, path, h)
+	s := c.Snapshot()
+	if !s.Paused || !slices.Equal(h.requests, []hosts.AttemptID{"A", "B"}) ||
+		len(s.Active) != 1 || s.Active[0].ID != "B" || s.Active[0].Phase != "quarantined" ||
+		len(s.Completed) != 1 || s.Completed[0].ID != "A" || len(s.Waiting) != 1 || s.Waiting[0].ID != "C" ||
 		h.Present.Workspaces[b.Workspace] != "B" {
 		t.Fatalf("after releasing A: %+v, requests %v, inventory %+v", s, h.requests, h.Present)
+	}
+	cleanUp(t, c, h, "B")
+	apply(t, c, "resume")
+	if !slices.Equal(h.requests, []hosts.AttemptID{"A", "B", "C"}) {
+		t.Fatalf("requests after resume: %v", h.requests)
 	}
 }
 
@@ -326,7 +339,8 @@ func TestIncompleteRecordOfCompletedJobBlocksSlotRelease(t *testing.T) {
 	}
 }
 
-func TestIncompleteRecordOfJobCompletedBeforeIDsWereSaved(t *testing.T) {
+func legacyPending(t *testing.T) (*host, string, hosts.Allocation) {
+	t.Helper()
 	legacy, err := os.ReadFile("testdata/pending") // A1 is completed and B1 is pending
 	check(t, err)
 	path := filepath.Join(t.TempDir(), "state")
@@ -335,6 +349,11 @@ func TestIncompleteRecordOfJobCompletedBeforeIDsWereSaved(t *testing.T) {
 	a, err := h.Provision(t.Context(), "A1")
 	check(t, err)
 	check(t, h.Cleanup(t.Context(), a))
+	return h, path, a
+}
+
+func TestIncompleteRecordOfJobCompletedBeforeIDsWereSaved(t *testing.T) {
+	h, path, a := legacyPending(t)
 	reopen(t, path, h)
 
 	for _, bad := range []hosts.Allocation{
@@ -349,24 +368,44 @@ func TestIncompleteRecordOfJobCompletedBeforeIDsWereSaved(t *testing.T) {
 }
 
 func TestReusedIDIsRejectedBeforeItIsSaved(t *testing.T) {
-	h := new(host)
-	c, path, a := cleaning(t, h)
-	check(t, h.Cleanup(t.Context(), a))
-	check(t, c.Reconcile(t.Context()))
+	for _, resource := range []string{"worker", "disk"} {
+		t.Run(resource, func(t *testing.T) {
+			h := new(host)
+			c, path, a := cleaning(t, h)
+			check(t, h.Cleanup(t.Context(), a))
+			check(t, c.Reconcile(t.Context()))
+			checkReusedID(t, h, path, a, resource)
+		})
+		t.Run(resource+" before IDs were saved", func(t *testing.T) {
+			h, path, a := legacyPending(t)
+			checkReusedID(t, h, path, a, resource)
+		})
+	}
+}
 
+func checkReusedID(t *testing.T, h *host, path string, a hosts.Allocation, resource string) {
+	t.Helper()
 	reusing := &issuedHost{h, map[hosts.AttemptID]hosts.Allocation{"A1": a}}
-	c = reopen(t, path, reusing)
+	c := reopen(t, path, reusing)
+	var original hosts.Allocation
 	h.after = func(b *hosts.Allocation) {
-		b.Workspace = a.Workspace
+		original = *b
+		if resource == "worker" {
+			b.Worker = a.Worker
+		} else {
+			b.Workspace = a.Workspace
+		}
 		reusing.issued["B1"] = *b
 	}
 	err := c.Provision(t.Context())
 	if _, ok := c.Allocation("B1"); err == nil || ok {
-		t.Fatalf("gave B1 the disk ID of completed A1: %v", err)
+		t.Fatalf("gave B1 the %s ID of completed A1: %v", resource, err)
 	}
 	h.after = nil
+	// Leave no labels that could independently invalidate the reply.
+	check(t, h.Cleanup(t.Context(), original))
 	if err := openOnly(t, path, reusing).Reconcile(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
-		t.Fatalf("reconciled B1's reply with the disk ID of completed A1: %v", err)
+		t.Fatalf("reconciled B1's reply with the %s ID of completed A1: %v", resource, err)
 	}
 	c = reopen(t, path, h)
 	check(t, c.Provision(t.Context()))
@@ -518,15 +557,144 @@ func TestReconcileWriteFailureKeepsReservation(t *testing.T) {
 	}
 }
 
-func TestQuarantineHoldsOnlyItsOwnSlot(t *testing.T) {
+func TestQuarantinePausesAdditionalSlots(t *testing.T) {
 	h := new(host)
-	_, path, a := cleaning(t, h)
+	c, path, a := cleaning(t, h)
 	delete(h.Present.Workers, a.Worker)
-	c := reopen(t, path, h)
+	check(t, c.Reconcile(t.Context()))
+	c = reopen(t, path, h)
+	if err := c.Apply("  resume\t"); !errors.Is(err, controller.ErrQuarantined) {
+		t.Fatal("resumed with A1's disk still present")
+	}
 	apply(t, c, "capacity 2 4 8 48")
 	s := c.Snapshot()
-	if len(s.Active) != 2 || s.Active[0].ID != "A1" || s.Active[0].Phase != "quarantined" ||
-		s.Active[1].ID != "B1" || h.Present.Workspaces[a.Workspace] != "A1" {
-		t.Fatalf("after adding a slot: %+v, inventory %+v", s, h.Present)
+	if !s.Paused || s.Slots != 2 || len(s.Active) != 1 || s.Active[0].ID != "A1" ||
+		s.Active[0].Phase != "quarantined" || len(s.Waiting) != 2 || s.Waiting[1].ID != "B1" ||
+		!slices.Equal(h.requests, []hosts.AttemptID{"A1"}) || h.Present.Workspaces[a.Workspace] != "A1" {
+		t.Fatalf("after adding a slot: %+v, requests %v, inventory %+v", s, h.requests, h.Present)
+	}
+}
+
+func TestQuarantineDefersPendingWorkerUntilResume(t *testing.T) {
+	h := new(host)
+	c, path := create(t, h)
+	apply(t, c, "capacity 2 4 8 48", "enqueue A alice web", "enqueue B bob api", "enqueue C carol web",
+		"boot A failed", "export A failed", "boot B ok")
+	check(t, c.Apply("capacity 3 6 12 72"))
+	a, _ := c.Allocation("A")
+	delete(h.Present.Workers, a.Worker)
+	check(t, c.Reconcile(t.Context()))
+	check(t, c.Provision(t.Context()))
+	c = reopen(t, path, h)
+	check(t, c.Provision(t.Context()))
+	if s := c.Snapshot(); !s.Paused || len(s.Active) != 3 || s.Active[2].ID != "C" ||
+		s.Active[2].Phase != "booting" || !slices.Equal(h.requests, []hosts.AttemptID{"A", "B"}) {
+		t.Fatalf("after restart: %+v, requests %v", s, h.requests)
+	}
+	for _, event := range []string{"boot C ok", "boot C failed", "cancel C"} {
+		if err := c.Apply(event); !errors.Is(err, controller.ErrPending) {
+			t.Fatalf("%s with C pending: %v", event, err)
+		}
+	}
+
+	apply(t, c, "finish B", "export B ok", "cleanup B failed")
+	cleanUp(t, c, h, "A")
+	if err := c.Apply("resume"); !errors.Is(err, controller.ErrQuarantined) || !c.Snapshot().Paused {
+		t.Fatalf("resumed with B still quarantined: %v, %+v", err, c.Snapshot())
+	}
+	b, _ := c.Allocation("B")
+	check(t, h.Cleanup(t.Context(), b))
+	h.Stale = true
+	if err := c.Reconcile(t.Context()); !errors.Is(err, hosts.ErrStale) {
+		t.Fatalf("confirmed cleanup with stale inventory: %v", err)
+	}
+	if err := c.Apply("resume"); !errors.Is(err, controller.ErrUnreconciled) {
+		t.Fatalf("resume after failed reconciliation: %v", err)
+	}
+	h.Stale = false
+	check(t, c.Reconcile(t.Context()))
+	c = reopen(t, path, h)
+	check(t, c.Provision(t.Context()))
+	if s := c.Snapshot(); !s.Paused || len(s.Active) != 1 || s.Active[0].ID != "C" ||
+		len(s.Completed) != 2 || !slices.Equal(h.requests, []hosts.AttemptID{"A", "B"}) {
+		t.Fatalf("before resume: %+v, requests %v", s, h.requests)
+	}
+	check(t, c.Apply(" resume "))
+	if err := c.Apply("resume"); !errors.Is(err, controller.ErrPending) {
+		t.Fatalf("second resume with C pending: %v", err)
+	}
+	check(t, c.Provision(t.Context()))
+	c = reopen(t, path, h)
+	check(t, c.Provision(t.Context()))
+	if got, ok := c.Allocation("C"); !ok || got.Attempt != "C" || !slices.Equal(h.requests, []hosts.AttemptID{"A", "B", "C"}) {
+		t.Fatalf("after resume: %+v, requests %v", got, h.requests)
+	}
+}
+
+func TestQuarantineDefersRetryAfterLostReply(t *testing.T) {
+	h := new(host)
+	c, path, a := cleaning(t, h)
+	check(t, c.Apply("capacity 2 4 8 48"))
+	interruptProvision(t, c, h, "B1", "after")
+	original, err := h.Inventory(t.Context())
+	check(t, err)
+	delete(h.Present.Workers, a.Worker)
+
+	c = reopen(t, path, h)
+	check(t, c.Provision(t.Context()))
+	cleanUp(t, c, h, "A1")
+	if _, ok := c.Allocation("B1"); ok || !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1"}) {
+		t.Fatalf("retried B1 while paused: %v", h.requests)
+	}
+	apply(t, c, "resume")
+	b, ok := c.Allocation("B1")
+	if !ok || original.Workers[b.Worker] != "B1" || original.Workspaces[b.Workspace] != "B1" ||
+		!slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1", "B1", "A2"}) {
+		t.Fatalf("after resume: allocation %+v, requests %v", b, h.requests)
+	}
+}
+
+func TestResumeHonorsReducedCapacityBeforeRequestingWorkers(t *testing.T) {
+	h := new(host)
+	c, path, a := cleaning(t, h)
+	check(t, c.Apply("capacity 3 6 12 72"))
+	apply(t, c, "cleanup A1 failed", "capacity 0 0 0 0")
+	check(t, h.Cleanup(t.Context(), a))
+	c = reopen(t, path, h)
+	apply(t, c, "resume")
+	if s := c.Snapshot(); s.Paused || s.Slots != 0 || len(s.Active) != 2 || len(h.Present.Workers) != 0 ||
+		!slices.Equal(h.requests, []hosts.AttemptID{"A1"}) {
+		t.Fatalf("after resume at zero capacity: %+v, requests %v", s, h.requests)
+	}
+
+	c = reopen(t, path, h)
+	apply(t, c, "capacity 1 2 4 24")
+	if !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1"}) {
+		t.Fatalf("one available slot: %v", h.requests)
+	}
+	apply(t, c, "boot B1 ok", "finish B1", "export B1 ok")
+	cleanUp(t, c, h, "B1")
+	if !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1", "A2"}) {
+		t.Fatalf("after B1 released the slot: %v", h.requests)
+	}
+}
+
+func TestResumeAtZeroCapacityRecoversAnIssuedWorker(t *testing.T) {
+	h := new(host)
+	c, path, a := cleaning(t, h)
+	check(t, c.Apply("capacity 3 6 12 72"))
+	interruptProvision(t, c, h, "B1", "after")
+	delete(h.Present.Workers, a.Worker)
+	c = reopen(t, path, h)
+	apply(t, c, "capacity 0 0 0 0")
+	cleanUp(t, c, h, "A1")
+	original, err := h.Inventory(t.Context())
+	check(t, err)
+
+	apply(t, c, "resume", "boot B1 ok", "finish B1", "export B1 ok")
+	b, ok := c.Allocation("B1")
+	if !ok || original.Workers[b.Worker] != "B1" || original.Workspaces[b.Workspace] != "B1" ||
+		!slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1", "B1"}) {
+		t.Fatalf("recovering B1 with A2 pending: %+v, requests %v", b, h.requests)
 	}
 }

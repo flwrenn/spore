@@ -192,15 +192,38 @@ func TestPauseAndRotationSurviveRestart(t *testing.T) {
 	if !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1", "A3"}) {
 		t.Fatalf("owner/repo rotation: %v", h.requests)
 	}
-	apply(t, c, "boot B1 failed", "export B1 failed", "cleanup B1 failed", "online carol")
-	c = reopen(t, path, h)
-	if _, ok := c.Allocation("B1"); !ok || c.Snapshot().Active[0].Phase != "quarantined" || len(h.requests) != 3 {
-		t.Fatalf("lost quarantined slot: %+v, %v", c.Snapshot(), h.requests)
+	apply(t, c, "boot B1 failed", "export B1 failed", "  cleanup\tB1 failed ", "online carol")
+	c = openOnly(t, path, h)
+	s = c.Snapshot()
+	if _, ok := c.Allocation("B1"); !ok || !s.Paused || s.Active[0].Phase != "quarantined" || len(h.requests) != 3 {
+		t.Fatalf("lost quarantine or pause: %+v, %v", s, h.requests)
 	}
+	check(t, c.Reconcile(t.Context()))
 	cleanUp(t, c, h, "B1")
 	apply(t, c, "enqueue A1 alice web")
+	if s := c.Snapshot(); !s.Paused || len(s.Active) != 1 || len(h.requests) != 3 {
+		t.Fatalf("started before resume: %+v, %v", s, h.requests)
+	}
+	apply(t, c, "resume")
 	if !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1", "A3", "C1"}) {
 		t.Fatalf("requests after reconnect: %v", h.requests)
+	}
+}
+
+func TestCleanupFailurePrecedesPendingRequest(t *testing.T) {
+	h := new(host)
+	c, path, _ := cleaning(t, h)
+	check(t, c.Apply("capacity 2 4 8 48"))
+	if err := c.Apply("cleanup B1 failed"); !errors.Is(err, controller.ErrPending) {
+		t.Fatalf("quarantined a job without a worker: %v", err)
+	}
+	apply(t, c, "cleanup A1 failed", "enqueue C1 carol web")
+	c = reopen(t, path, h)
+	check(t, c.Provision(t.Context()))
+	if s := c.Snapshot(); !s.Paused || len(s.Active) != 2 || s.Active[0].Phase != "quarantined" ||
+		s.Active[1].ID != "B1" || len(s.Waiting) != 2 || s.Waiting[1].ID != "C1" ||
+		!slices.Equal(h.requests, []hosts.AttemptID{"A1"}) {
+		t.Fatalf("after reporting failure: %+v, requests %v", s, h.requests)
 	}
 }
 
@@ -509,6 +532,40 @@ func TestLegacyHistoryBindsOnce(t *testing.T) {
 	check(t, os.WriteFile(path, legacy, 0600))
 	if _, err := controller.Open(path, h); !errors.Is(err, hosts.ErrOwnership) {
 		t.Fatalf("legacy file on a bound host: %v", err)
+	}
+}
+
+func TestLegacyQuarantinePausesBeforeRelease(t *testing.T) {
+	// This history reserved B1 after quarantining A1, before the pause rule.
+	legacy, err := os.ReadFile("testdata/quarantined")
+	check(t, err)
+	for _, stage := range []string{"present", "cleaned"} {
+		t.Run(stage, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state")
+			check(t, os.WriteFile(path, legacy, 0600))
+			h := new(host)
+			a, err := h.Provision(t.Context(), "A1")
+			check(t, err)
+			if stage == "cleaned" {
+				check(t, h.Cleanup(t.Context(), a))
+			}
+			c := reopen(t, path, h)
+			check(t, c.Provision(t.Context()))
+			if s := c.Snapshot(); !s.Paused || len(s.Waiting) != 1 || s.Waiting[0].ID != "A2" || len(h.requests) != 0 {
+				t.Fatalf("after upgrade: %+v, requests %v", s, h.requests)
+			}
+			if stage == "present" {
+				cleanUp(t, c, h, "A1")
+			}
+			c = reopen(t, path, h)
+			if s := c.Snapshot(); !s.Paused || len(s.Active) != 1 || s.Active[0].ID != "B1" || len(h.requests) != 0 {
+				t.Fatalf("after release: %+v, requests %v", s, h.requests)
+			}
+			apply(t, c, "resume")
+			if !slices.Equal(h.requests, []hosts.AttemptID{"B1", "A2"}) {
+				t.Fatalf("requests after resume: %v", h.requests)
+			}
+		})
 	}
 }
 

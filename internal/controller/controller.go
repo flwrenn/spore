@@ -18,7 +18,8 @@ import (
 )
 
 var (
-	ErrPending      = errors.New("controller: finish provisioning before applying another event")
+	ErrPending      = errors.New("controller: finish provisioning before applying this event")
+	ErrQuarantined  = errors.New("controller: clear all quarantined slots before resuming")
 	ErrUnreconciled = errors.New("controller: reconcile the host inventory first")
 )
 
@@ -140,23 +141,54 @@ func (c *Controller) Allocation(id hosts.AttemptID) (hosts.Allocation, bool) {
 }
 
 // Apply saves one event and its reservations before Provision requests workers.
-// Only Reconcile can record successful cleanup.
+// Failed cleanup pauses new starts. Only Reconcile can confirm cleanup.
 func (c *Controller) Apply(event string) error {
 	if c.needsReconcile {
 		return ErrUnreconciled
 	}
-	for _, a := range c.saved.Reservations {
-		if a == nil {
+	args := strings.Fields(event)
+	quarantine := false
+	if len(args) == 3 && args[0] == "cleanup" {
+		if args[2] == "ok" {
+			return errors.New("controller: use Reconcile to confirm cleanup")
+		}
+		quarantine = args[2] == "failed" && c.saved.Reservations[hosts.AttemptID(args[1])] != nil
+	}
+	if len(args) == 1 && args[0] == "resume" {
+		for _, job := range c.Snapshot().Active {
+			if job.Phase == "quarantined" {
+				return ErrQuarantined
+			}
+		}
+	}
+	if confirmed := c.confirmedCount(); !quarantine && confirmed < len(c.saved.Reservations) {
+		s := c.Snapshot()
+		if !s.Paused && confirmed < s.Slots {
 			return ErrPending
 		}
 	}
-	if args := strings.Fields(event); len(args) == 3 && args[0] == "cleanup" && args[2] == "ok" {
-		return errors.New("controller: use Reconcile to confirm cleanup")
-	}
-	return c.record(event)
+	return c.record(quarantine, event)
 }
 
-func (c *Controller) record(events ...string) error {
+func (c *Controller) confirmedCount() int {
+	n := 0
+	for _, a := range c.saved.Reservations {
+		if a != nil {
+			n++
+		}
+	}
+	return n
+}
+
+func (c *Controller) record(quarantine bool, events ...string) error {
+	// Each release can dispatch a job. Pause before the first release,
+	// even if an older history's last quarantined slot is now clear.
+	if quarantine && !c.Snapshot().Paused {
+		events = append([]string{"pause"}, events...)
+	}
+	if len(events) == 0 {
+		return nil
+	}
 	next := c.saved
 	next.Events = append(slices.Clip(next.Events), events...)
 	s, err := next.replay()
@@ -167,7 +199,11 @@ func (c *Controller) record(events ...string) error {
 	next.Reservations = make(map[hosts.AttemptID]*hosts.Allocation, len(active))
 	for _, job := range active {
 		id := hosts.AttemptID(job.ID)
-		next.Reservations[id] = c.saved.Reservations[id]
+		a := c.saved.Reservations[id]
+		if a == nil && job.Phase != "booting" {
+			return ErrPending
+		}
+		next.Reservations[id] = a
 	}
 	next.Released = make(map[hosts.AttemptID]hosts.Allocation)
 	maps.Copy(next.Released, c.saved.Released)
@@ -183,13 +219,18 @@ func (c *Controller) record(events ...string) error {
 	return nil
 }
 
-// Provision requests unconfirmed reservations in dispatch order. Retrying uses
-// the same attempt IDs. Only a separate boot event can mark a worker running.
+// Provision leaves pending reservations untouched while paused. Otherwise it
+// requests workers in dispatch order, reusing attempt IDs on retry.
+// Only a separate boot event can mark a worker running.
 func (c *Controller) Provision(ctx context.Context) error {
 	if c.needsReconcile {
 		return ErrUnreconciled
 	}
 	s := c.Snapshot()
+	if s.Paused {
+		return nil
+	}
+	available := s.Slots - c.confirmedCount()
 	for _, job := range s.Active {
 		id := hosts.AttemptID(job.ID)
 		if c.saved.Reservations[id] != nil {
@@ -198,6 +239,10 @@ func (c *Controller) Provision(ctx context.Context) error {
 		inv, err := c.inventory(ctx, s)
 		if err != nil {
 			return err
+		}
+		// Recover an issued reply even at zero capacity. A retry creates no worker.
+		if available <= 0 && inv.pendingReply != id {
+			return nil
 		}
 		a, err := c.host.ProvisionAt(ctx, id, c.saved.Revision)
 		if err != nil {
@@ -223,6 +268,7 @@ func (c *Controller) Provision(ctx context.Context) error {
 			return err
 		}
 		c.saved = next
+		available--
 	}
 	return nil
 }

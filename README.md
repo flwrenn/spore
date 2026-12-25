@@ -78,7 +78,7 @@ Use synthetic examples in public issues and pull requests. Follow the [security 
 
 - A deliberately failing check produces a useful report. A fresh worker reruns the same commit.
 - Another owner's waiting job gets a turn while the first owner still has work.
-- A capacity reduction stops new starts until they fit. A failed cleanup takes the affected slot out of service.
+- A capacity reduction stops new starts until they fit. A failed cleanup pauses all new starts until the operator verifies cleanup and resumes.
 - Removing a repository blocks new registrations. The administrator can pause all work and restore the last working configuration.
 - No worker has NAS management rights, signing keys or production access. The service never requests a paid runner.
 

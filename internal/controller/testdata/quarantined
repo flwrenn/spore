@@ -1,0 +1,2 @@
+spore-controller-v1 539dff8228d370c776ab8762e82021078a7626e3d7a375968e9a12e39c02a4e6
+{"initial":{"schema_version":1,"linux":{"max_jobs":1,"budget":{"vcpu":4,"ram_gib":8,"workspace_gib":48},"per_job":{"vcpu":2,"ram_gib":4,"workspace_gib":24}},"diagnostics":{"retention_days":7,"quota_gib":2}},"events":["enqueue A1 alice web","enqueue A2 alice web","enqueue B1 bob cli","boot A1 ok","finish A1","export A1 ok","cleanup A1 failed","capacity 2 4 8 48"],"reservations":{"A1":{"Attempt":"A1","Worker":"worker-1","Workspace":"workspace-1"},"B1":null}}
