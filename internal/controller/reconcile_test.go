@@ -653,3 +653,28 @@ func TestQuarantineDefersRetryAfterLostReply(t *testing.T) {
 		t.Fatalf("after resume: allocation %+v, requests %v", b, h.requests)
 	}
 }
+
+func TestResumeHonorsReducedCapacityBeforeRequestingWorkers(t *testing.T) {
+	h := new(host)
+	c, path, a := cleaning(t, h)
+	check(t, c.Apply("capacity 3 6 12 72"))
+	apply(t, c, "cleanup A1 failed", "capacity 0 0 0 0")
+	check(t, h.Cleanup(t.Context(), a))
+	c = reopen(t, path, h)
+	apply(t, c, "resume")
+	if s := c.Snapshot(); s.Paused || s.Slots != 0 || len(s.Active) != 2 || len(h.Present.Workers) != 0 ||
+		!slices.Equal(h.requests, []hosts.AttemptID{"A1"}) {
+		t.Fatalf("after resume at zero capacity: %+v, requests %v", s, h.requests)
+	}
+
+	c = reopen(t, path, h)
+	apply(t, c, "capacity 1 2 4 24")
+	if !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1"}) {
+		t.Fatalf("one available slot: %v", h.requests)
+	}
+	apply(t, c, "boot B1 ok", "finish B1", "export B1 ok")
+	cleanUp(t, c, h, "B1")
+	if !slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1", "A2"}) {
+		t.Fatalf("after B1 released the slot: %v", h.requests)
+	}
+}
