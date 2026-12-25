@@ -18,8 +18,11 @@ func (c *Controller) Reconcile(ctx context.Context) error {
 		return err
 	}
 	var events []string
+	quarantine := false
 	for _, job := range s.Active {
-		if job.Phase != "cleaning" && job.Phase != "quarantined" {
+		if job.Phase == "quarantined" {
+			quarantine = true
+		} else if job.Phase != "cleaning" {
 			continue
 		}
 		a := c.saved.Reservations[hosts.AttemptID(job.ID)]
@@ -29,13 +32,12 @@ func (c *Controller) Reconcile(ctx context.Context) error {
 		case !worker && !disk:
 			events = append(events, "cleanup "+job.ID+" ok")
 		case worker != disk && job.Phase == "cleaning":
+			quarantine = true
 			events = append(events, "cleanup "+job.ID+" failed")
 		}
 	}
-	if len(events) > 0 {
-		if err := c.record(events...); err != nil {
-			return err
-		}
+	if err := c.record(quarantine, events...); err != nil {
+		return err
 	}
 	c.needsReconcile = false
 	return nil
