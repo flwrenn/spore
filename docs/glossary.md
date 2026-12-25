@@ -36,7 +36,7 @@ When the controller cannot prove which attempt owns a resource, it blocks every 
 - A pending attempt after the first one has a labeled resource or a host reply.
 - An attempt labels a resource outside its allocation, or a resource in its allocation has another label or no label.
 
-The same block applies when the host reports unavailable or stale [inventory](#inventory). When the check fails in `Reconcile`, the controller stays unreconciled, and `Apply` and `Provision` return `ErrUnreconciled`. `Provision` repeats the check before each worker request. When the check fails there, `Provision` returns the error and the reservation stays pending, so `Apply` returns `ErrPending`. In both cases, the controller releases no slot and requests no further worker until the check passes. Resolve the discrepancy on the host, then retry the call that failed. Compare [quarantine](#quarantine), which holds one slot and leaves the others usable.
+The same block applies when the host reports unavailable or stale [inventory](#inventory). When the check fails in `Reconcile`, the controller stays unreconciled, and `Apply` and `Provision` return `ErrUnreconciled`. `Provision` repeats the check before each worker request. When the check fails there, `Provision` returns the error and the reservation stays [pending](#pending-reply). In both cases, the controller releases no slot and requests no further worker until the check passes. Resolve the discrepancy on the host, then retry the call that failed. During [quarantine](#quarantine), the controller can still release slots after verified cleanup.
 
 Source: [`internal/controller/reconcile.go`](../internal/controller/reconcile.go), `Controller.inventory`, `inventory.check` and `conflict`. [`internal/controller/controller.go`](../internal/controller/controller.go), `Controller.Apply` and `Controller.Provision`.
 
@@ -71,15 +71,23 @@ Source: [`internal/scheduler/scheduler.go`](../internal/scheduler/scheduler.go),
 
 ## Pending reply
 
-A reservation has a pending reply when the controller has reserved the slot but has not saved the host's allocation. The history stores the allocation as `null`. Only a job in the `booting` phase can have a pending reply. Once the controller is reconciled, `Apply` returns `ErrPending` while any reply is pending, even for `pause`. `Provision` requests pending reservations in dispatch order and saves each reply before the next request. After an interruption, only the first pending attempt can already have a worker or workspace from a lost reply. A resource or reply for a later pending attempt causes the [global block](#global-block-on-ambiguous-ownership). A reservation with a saved allocation is confirmed.
+A reservation has a pending reply when the controller has reserved the slot but has not saved the host's allocation. The history stores the allocation as `null`. Only a job in the `booting` phase can have a pending reply. While a reply is pending, `Apply` normally returns `ErrPending`. It still accepts a failed cleanup report for a confirmed reservation so it can pause before requesting the next worker.
+
+During a [quarantine](#quarantine) pause, confirmed workers can finish and the queue can accept demand. The controller rejects attempts to boot or cancel an unconfirmed worker. Once all quarantines clear, the operator can resume even with replies pending. `Provision` then requests pending reservations in dispatch order with their original attempt IDs. It saves each reply before the next request.
+
+After an interruption, only the first pending attempt can already have a worker or workspace from a lost reply. A resource or reply for a later pending attempt causes the [global block](#global-block-on-ambiguous-ownership). A reservation with a saved allocation is confirmed.
 
 Source: [`internal/controller/controller.go`](../internal/controller/controller.go), `history.Reservations`, `Open`, `Controller.Apply` and `Controller.Provision`. [`internal/controller/reconcile.go`](../internal/controller/reconcile.go), `Controller.inventory`.
 
 ## Quarantine
 
-A job is quarantined after a failed cleanup, and its scheduler phase is `quarantined`. The job keeps its slot until a later cleanup succeeds. A `cleanup <id> failed` event quarantines the job. `Reconcile` records that event when a job in the `cleaning` phase has exactly one of its worker and workspace left. It records `cleanup <id> ok` when both are gone. A quarantine holds only its own slot, and the other slots stay usable. Compare the [global block on ambiguous ownership](#global-block-on-ambiguous-ownership), which blocks every new start and slot release.
+A failed cleanup puts the job in the `quarantined` phase. The job keeps its slot. The controller records `cleanup <id> failed` when the caller reports a failure or when `Reconcile` finds only the worker or only its disk during cleanup.
 
-Source: [`internal/scheduler/scheduler.go`](../internal/scheduler/scheduler.go), `quarantined` and `State.Cleanup`. [`internal/controller/reconcile.go`](../internal/controller/reconcile.go), `Controller.Reconcile`.
+The first quarantine pauses new starts across all slots, including worker requests for [pending reservations](#pending-reply). The controller saves the pause before any slot release in the same reconciliation. When an older history contains an active quarantine without a pause, `Reconcile` applies the pause after replay.
+
+Only `Reconcile` can release the slot, once fresh inventory shows that both resources are gone. The controller returns `ErrQuarantined` on `resume` while any job remains quarantined. After the last release, starts still require an explicit `resume`. The CLI simulator holds only the affected slot unless the scenario includes `pause`.
+
+Source: [`internal/scheduler/scheduler.go`](../internal/scheduler/scheduler.go), `quarantined` and `State.Cleanup`. [`internal/controller/controller.go`](../internal/controller/controller.go), `Controller.Apply` and `Controller.record`. [`internal/controller/reconcile.go`](../internal/controller/reconcile.go), `Controller.Reconcile`.
 
 ## Reconcile
 

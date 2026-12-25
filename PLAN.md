@@ -86,9 +86,11 @@ To resume an older file without a revision, copy the file first, then call `Open
 
 `Apply` saves the event and every slot it reserves before `Provision` requests any workers. `Provision` saves each worker and workspace ID before requesting the next pair.
 
-After a controller interruption, call `Open` with the same fake host, then `Reconcile`, then `Provision`. Reconciliation checks the saved reservations against current inventory before the controller accepts events. Provisioning checks again before each worker request. It skips confirmed reservations and retries the others with their original job IDs. While any reply is missing, `Apply` refuses new events, including pause. A separate boot event moves the worker to running.
+After a controller interruption, call `Open` with the same fake host, then `Reconcile`, then `Provision`. Reconciliation checks the saved reservations against current inventory before the controller accepts events. Provisioning checks again before each worker request. It skips confirmed reservations and retries the others with their original job IDs. A separate boot event moves the worker to running.
 
-The CLI accepts `cleanup A1 ok` as a simulated outcome. The controller requires fresh evidence that both resources are gone. If A1's VM disappears during cleanup and its disk remains, `Reconcile` quarantines A1's slot. Other verified slots stay usable. On a one-slot host, B1 waits. After the fake host removes the disk, reconciliation releases the slot and reserves it for B1 ahead of A2.
+If A1's VM disappears during cleanup and its disk remains, `Reconcile` quarantines A1 and pauses all new starts. Reporting `cleanup A1 failed` has the same effect. The pause survives a restart and a budget increase. Running jobs can finish. Reserved jobs keep their slots, but `Provision` requests no worker while paused.
+
+Once both resources are gone, `Reconcile` releases A1's slot. The queue stays paused. After the operator inspects the host and reconciliation clears every quarantine, `Apply("resume")` allows starts again, even with a pending reservation. On a one-slot host, B1 then gets the slot ahead of A2. The CLI simulator still requires an explicit `pause` to stop other slots and accepts `cleanup A1 ok` as a simulated outcome.
 
 Reconciliation never deletes resources. Stale inventory or conflicting ownership blocks new starts. Before releasing any slot, the controller checks pending claims against the fake's issued IDs. It also checks those IDs for completed jobs, even if a leftover disk's owner label changed or disappeared. The state file keeps the worker and disk IDs of each completed job. If the host's issued record for that job is missing or differs, no slot is released. A job cancelled before dispatch has no record. Verify ownership and resolve the discrepancy on the host before retrying reconciliation.
 
@@ -125,7 +127,7 @@ The state file has these limits.
 - [ ] Live check. Run a failing job with a unique marker. Prove that the next worker cannot read it. Check VM inventory, disposable volumes, snapshots and backups. [TrueNAS 25.10 VM deletion](https://api.truenas.com/v25.10/api_methods_vm.delete.html) leaves disks by default. Check the installed version before using its API.
 - [ ] Performance check. Record idle managed storage and the NAS owner's normal service metric first. After repeated success, failure and cancellation, fail on any extra disposable disk, any diagnostic quota breach or any violation of the owner's service threshold.
 - [ ] Keep the controller's revision and every issued allocation on the real host across power loss. Never reuse a worker or workspace ID, even after cleanup. Verify that only one of two controllers can save from the same revision. Choose how the operator recovers a state file that is one revision ahead of the host.
-- [ ] Pause every new start when a slot is quarantined, as the leaked-resource design choice requires. Resume only on an explicit operator `resume` after fresh inventory shows that the worker and disk of every quarantined slot are gone.
+- [x] Pause every new start in the offline controller when a slot is quarantined. Resume only on an explicit operator `resume` after fresh inventory shows that the worker and disk of every quarantined slot are gone.
 
 ## P5 · Test two owners on one real slot
 
