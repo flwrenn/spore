@@ -544,15 +544,17 @@ func TestReconcileWriteFailureKeepsReservation(t *testing.T) {
 	}
 }
 
-func TestQuarantineHoldsOnlyItsOwnSlot(t *testing.T) {
+func TestQuarantinePausesAdditionalSlots(t *testing.T) {
 	h := new(host)
-	_, path, a := cleaning(t, h)
+	c, path, a := cleaning(t, h)
 	delete(h.Present.Workers, a.Worker)
-	c := reopen(t, path, h)
+	check(t, c.Reconcile(t.Context()))
+	c = reopen(t, path, h)
 	apply(t, c, "capacity 2 4 8 48")
 	s := c.Snapshot()
-	if len(s.Active) != 2 || s.Active[0].ID != "A1" || s.Active[0].Phase != "quarantined" ||
-		s.Active[1].ID != "B1" || h.Present.Workspaces[a.Workspace] != "A1" {
-		t.Fatalf("after adding a slot: %+v, inventory %+v", s, h.Present)
+	if !s.Paused || s.Slots != 2 || len(s.Active) != 1 || s.Active[0].ID != "A1" ||
+		s.Active[0].Phase != "quarantined" || len(s.Waiting) != 2 || s.Waiting[1].ID != "B1" ||
+		!slices.Equal(h.requests, []hosts.AttemptID{"A1"}) || h.Present.Workspaces[a.Workspace] != "A1" {
+		t.Fatalf("after adding a slot: %+v, requests %v, inventory %+v", s, h.requests, h.Present)
 	}
 }
