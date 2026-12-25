@@ -44,6 +44,8 @@ func (c *Controller) Reconcile(ctx context.Context) error {
 type inventory struct {
 	hosts.Inventory
 	workerClaims, diskClaims map[hosts.AttemptID]int
+	legacyWorkers            map[hosts.WorkerID]bool
+	legacyDisks              map[hosts.WorkspaceID]bool
 }
 
 func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inventory, error) {
@@ -55,7 +57,11 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 	if err != nil {
 		return inventory{}, err
 	}
-	inv := inventory{present, claims(present.Workers), claims(present.Workspaces)}
+	inv := inventory{
+		Inventory:    present,
+		workerClaims: claims(present.Workers),
+		diskClaims:   claims(present.Workspaces),
+	}
 	for _, job := range s.Waiting {
 		id := hosts.AttemptID(job.ID)
 		if _, ok := issued[id]; ok || inv.workerClaims[id]+inv.diskClaims[id] != 0 {
@@ -78,6 +84,14 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 		}
 		if err := inv.check(a); err != nil {
 			return inventory{}, err
+		}
+		if !kept {
+			if inv.legacyWorkers == nil {
+				inv.legacyWorkers = make(map[hosts.WorkerID]bool)
+				inv.legacyDisks = make(map[hosts.WorkspaceID]bool)
+			}
+			inv.legacyWorkers[a.Worker] = true
+			inv.legacyDisks[a.Workspace] = true
 		}
 	}
 	// Provision saves each reply before the next request. Only the first
@@ -108,7 +122,8 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 
 func (inv inventory) check(a hosts.Allocation) error {
 	id := a.Attempt
-	if conflict(inv.Workers, a.Worker, id, inv.workerClaims[id]) ||
+	if inv.legacyWorkers[a.Worker] || inv.legacyDisks[a.Workspace] ||
+		conflict(inv.Workers, a.Worker, id, inv.workerClaims[id]) ||
 		conflict(inv.Workspaces, a.Workspace, id, inv.diskClaims[id]) {
 		return fmt.Errorf("allocation for %q: %w", id, hosts.ErrOwnership)
 	}
