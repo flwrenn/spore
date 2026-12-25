@@ -326,7 +326,8 @@ func TestIncompleteRecordOfCompletedJobBlocksSlotRelease(t *testing.T) {
 	}
 }
 
-func TestIncompleteRecordOfJobCompletedBeforeIDsWereSaved(t *testing.T) {
+func legacyPending(t *testing.T) (*host, string, hosts.Allocation) {
+	t.Helper()
 	legacy, err := os.ReadFile("testdata/pending") // A1 is completed and B1 is pending
 	check(t, err)
 	path := filepath.Join(t.TempDir(), "state")
@@ -335,6 +336,11 @@ func TestIncompleteRecordOfJobCompletedBeforeIDsWereSaved(t *testing.T) {
 	a, err := h.Provision(t.Context(), "A1")
 	check(t, err)
 	check(t, h.Cleanup(t.Context(), a))
+	return h, path, a
+}
+
+func TestIncompleteRecordOfJobCompletedBeforeIDsWereSaved(t *testing.T) {
+	h, path, a := legacyPending(t)
 	reopen(t, path, h)
 
 	for _, bad := range []hosts.Allocation{
@@ -349,24 +355,44 @@ func TestIncompleteRecordOfJobCompletedBeforeIDsWereSaved(t *testing.T) {
 }
 
 func TestReusedIDIsRejectedBeforeItIsSaved(t *testing.T) {
-	h := new(host)
-	c, path, a := cleaning(t, h)
-	check(t, h.Cleanup(t.Context(), a))
-	check(t, c.Reconcile(t.Context()))
+	for _, resource := range []string{"worker", "disk"} {
+		t.Run(resource, func(t *testing.T) {
+			h := new(host)
+			c, path, a := cleaning(t, h)
+			check(t, h.Cleanup(t.Context(), a))
+			check(t, c.Reconcile(t.Context()))
+			checkReusedID(t, h, path, a, resource)
+		})
+		t.Run(resource+" before IDs were saved", func(t *testing.T) {
+			h, path, a := legacyPending(t)
+			checkReusedID(t, h, path, a, resource)
+		})
+	}
+}
 
+func checkReusedID(t *testing.T, h *host, path string, a hosts.Allocation, resource string) {
+	t.Helper()
 	reusing := &issuedHost{h, map[hosts.AttemptID]hosts.Allocation{"A1": a}}
-	c = reopen(t, path, reusing)
+	c := reopen(t, path, reusing)
+	var original hosts.Allocation
 	h.after = func(b *hosts.Allocation) {
-		b.Workspace = a.Workspace
+		original = *b
+		if resource == "worker" {
+			b.Worker = a.Worker
+		} else {
+			b.Workspace = a.Workspace
+		}
 		reusing.issued["B1"] = *b
 	}
 	err := c.Provision(t.Context())
 	if _, ok := c.Allocation("B1"); err == nil || ok {
-		t.Fatalf("gave B1 the disk ID of completed A1: %v", err)
+		t.Fatalf("gave B1 the %s ID of completed A1: %v", resource, err)
 	}
 	h.after = nil
+	// Leave no labels that could independently invalidate the reply.
+	check(t, h.Cleanup(t.Context(), original))
 	if err := openOnly(t, path, reusing).Reconcile(t.Context()); !errors.Is(err, hosts.ErrOwnership) {
-		t.Fatalf("reconciled B1's reply with the disk ID of completed A1: %v", err)
+		t.Fatalf("reconciled B1's reply with the %s ID of completed A1: %v", resource, err)
 	}
 	c = reopen(t, path, h)
 	check(t, c.Provision(t.Context()))
