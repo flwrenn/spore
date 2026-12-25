@@ -73,7 +73,7 @@ Source: [`internal/scheduler/scheduler.go`](../internal/scheduler/scheduler.go),
 
 A reservation has a pending reply when the controller has reserved the slot but has not saved the host's allocation. The history stores the allocation as `null`. Only a job in the `booting` phase can have a pending reply. While a reply is pending, `Apply` normally returns `ErrPending`. It still accepts a failed cleanup report for a confirmed reservation so it can pause before requesting the next worker.
 
-During a [quarantine](#quarantine) pause, confirmed workers can finish and the queue can accept demand. The controller rejects attempts to boot or cancel an unconfirmed worker. Once all quarantines clear, the operator can resume even with replies pending. `Provision` then requests pending reservations in dispatch order with their original attempt IDs. It saves each reply before the next request.
+While a [quarantine](#quarantine) pause or a lower slot limit prevents provisioning, confirmed workers can finish and the queue can accept demand and capacity changes. The controller rejects attempts to boot or cancel an unconfirmed worker. Once all quarantines clear, the operator can resume even with replies pending. `Provision` then requests pending reservations in dispatch order with their original attempt IDs. It saves each reply before the next request. Only new workers need room under the current limit. A retry recovers an existing allocation.
 
 After an interruption, only the first pending attempt can already have a worker or workspace from a lost reply. A resource or reply for a later pending attempt causes the [global block](#global-block-on-ambiguous-ownership). A reservation with a saved allocation is confirmed.
 

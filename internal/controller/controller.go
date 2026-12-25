@@ -161,19 +161,23 @@ func (c *Controller) Apply(event string) error {
 			}
 		}
 	}
-	if !quarantine && c.hasPending() && !c.Snapshot().Paused {
-		return ErrPending
+	if confirmed := c.confirmedCount(); !quarantine && confirmed < len(c.saved.Reservations) {
+		s := c.Snapshot()
+		if !s.Paused && confirmed < s.Slots {
+			return ErrPending
+		}
 	}
 	return c.record(quarantine, event)
 }
 
-func (c *Controller) hasPending() bool {
+func (c *Controller) confirmedCount() int {
+	n := 0
 	for _, a := range c.saved.Reservations {
-		if a == nil {
-			return true
+		if a != nil {
+			n++
 		}
 	}
-	return false
+	return n
 }
 
 func (c *Controller) record(quarantine bool, events ...string) error {
@@ -226,6 +230,7 @@ func (c *Controller) Provision(ctx context.Context) error {
 	if s.Paused {
 		return nil
 	}
+	available := s.Slots - c.confirmedCount()
 	for _, job := range s.Active {
 		id := hosts.AttemptID(job.ID)
 		if c.saved.Reservations[id] != nil {
@@ -234,6 +239,10 @@ func (c *Controller) Provision(ctx context.Context) error {
 		inv, err := c.inventory(ctx, s)
 		if err != nil {
 			return err
+		}
+		// Recover an issued reply even at zero capacity. A retry creates no worker.
+		if available <= 0 && inv.pendingReply != id {
+			return nil
 		}
 		a, err := c.host.ProvisionAt(ctx, id, c.saved.Revision)
 		if err != nil {
@@ -259,6 +268,7 @@ func (c *Controller) Provision(ctx context.Context) error {
 			return err
 		}
 		c.saved = next
+		available--
 	}
 	return nil
 }

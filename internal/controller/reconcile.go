@@ -45,6 +45,7 @@ func (c *Controller) Reconcile(ctx context.Context) error {
 
 type inventory struct {
 	hosts.Inventory
+	pendingReply             hosts.AttemptID
 	workerClaims, diskClaims map[hosts.AttemptID]int
 	legacyWorkers            map[hosts.WorkerID]bool
 	legacyDisks              map[hosts.WorkspaceID]bool
@@ -111,6 +112,7 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 			if !ok || pending > 1 || !c.saved.validAllocation(id, reply) {
 				return inventory{}, fmt.Errorf("pending job %q: %w", id, hosts.ErrOwnership)
 			}
+			inv.pendingReply = id
 			a = &reply
 		} else if issued[id] != *a {
 			return inventory{}, fmt.Errorf("confirmed job %q: %w", id, hosts.ErrOwnership)

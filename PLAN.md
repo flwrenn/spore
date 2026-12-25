@@ -90,7 +90,9 @@ After a controller interruption, call `Open` with the same fake host, then `Reco
 
 If A1's VM disappears during cleanup and its disk remains, `Reconcile` quarantines A1 and pauses all new starts. Reporting `cleanup A1 failed` has the same effect. The pause survives a restart and a budget increase. Running jobs can finish. Reserved jobs keep their slots, but `Provision` requests no worker while paused.
 
-Once both resources are gone, `Reconcile` releases A1's slot. The queue stays paused. After the operator inspects the host and reconciliation clears every quarantine, `Apply("resume")` allows starts again, even with a pending reservation. On a one-slot host, B1 then gets the slot ahead of A2. The CLI simulator still requires an explicit `pause` to stop other slots and accepts `cleanup A1 ok` as a simulated outcome.
+Once both resources are gone, `Reconcile` releases A1's slot. The queue stays paused. After the operator inspects the host and reconciliation clears every quarantine, `Apply("resume")` allows starts again, even with a pending reservation. If the budget fell during the pause, new worker requests wait for room under the new limit. A retry can recover a lost reply even at zero capacity because the host never creates a second worker. On a one-slot host, B1 gets the slot ahead of A2.
+
+The CLI simulator still requires an explicit `pause` to stop other slots and accepts `cleanup A1 ok` as a simulated outcome.
 
 Reconciliation never deletes resources. Stale inventory or conflicting ownership blocks new starts. Before releasing any slot, the controller checks pending claims against the fake's issued IDs. It also checks those IDs for completed jobs, even if a leftover disk's owner label changed or disappeared. The state file keeps the worker and disk IDs of each completed job. If the host's issued record for that job is missing or differs, no slot is released. A job cancelled before dispatch has no record. Verify ownership and resolve the discrepancy on the host before retrying reconciliation.
 

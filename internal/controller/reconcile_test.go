@@ -678,3 +678,23 @@ func TestResumeHonorsReducedCapacityBeforeRequestingWorkers(t *testing.T) {
 		t.Fatalf("after B1 released the slot: %v", h.requests)
 	}
 }
+
+func TestResumeAtZeroCapacityRecoversAnIssuedWorker(t *testing.T) {
+	h := new(host)
+	c, path, a := cleaning(t, h)
+	check(t, c.Apply("capacity 3 6 12 72"))
+	interruptProvision(t, c, h, "B1", "after")
+	delete(h.Present.Workers, a.Worker)
+	c = reopen(t, path, h)
+	apply(t, c, "capacity 0 0 0 0")
+	cleanUp(t, c, h, "A1")
+	original, err := h.Inventory(t.Context())
+	check(t, err)
+
+	apply(t, c, "resume", "boot B1 ok", "finish B1", "export B1 ok")
+	b, ok := c.Allocation("B1")
+	if !ok || original.Workers[b.Worker] != "B1" || original.Workspaces[b.Workspace] != "B1" ||
+		!slices.Equal(h.requests, []hosts.AttemptID{"A1", "B1", "B1"}) {
+		t.Fatalf("recovering B1 with A2 pending: %+v, requests %v", b, h.requests)
+	}
+}
