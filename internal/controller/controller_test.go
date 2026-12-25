@@ -204,6 +204,19 @@ func TestPauseAndRotationSurviveRestart(t *testing.T) {
 	}
 }
 
+func TestCleanupFailurePrecedesPendingRequest(t *testing.T) {
+	h := new(host)
+	c, path, _ := cleaning(t, h)
+	check(t, c.Apply("capacity 2 4 8 48"))
+	apply(t, c, "cleanup A1 failed")
+	c = reopen(t, path, h)
+	check(t, c.Provision(t.Context()))
+	if s := c.Snapshot(); !s.Paused || len(s.Active) != 2 || s.Active[0].Phase != "quarantined" ||
+		s.Active[1].ID != "B1" || !slices.Equal(h.requests, []hosts.AttemptID{"A1"}) {
+		t.Fatalf("after reporting failure: %+v, requests %v", s, h.requests)
+	}
+}
+
 func TestReconnectWhilePaused(t *testing.T) {
 	h := new(host)
 	c, path := create(t, h)
