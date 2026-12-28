@@ -30,14 +30,19 @@ def ago(minutes):
     return (NOW - timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def link(minutes):
+    return f"https://github.com/octo/demo/pull/1#pullrequestreview-{minutes}"
+
+
 def verdict(state, minutes=20, commit=HEAD, by=("Bot", "coderabbitai")):
     """What GitHub counts as this reviewer's latest standing verdict."""
-    return {"state": state, "submittedAt": ago(minutes), "commit": {"oid": commit},
+    return {"state": state, "submittedAt": ago(minutes), "commit": {"oid": commit}, "url": link(minutes),
             "author": {"__typename": by[0], "login": by[1]}}
 
 
 def review(minutes=20, body=GENERATED + "**Actionable comments posted: 1**", commit=HEAD):
-    return {"user": BOT, "body": body, "state": "COMMENTED", "commit_id": commit, "submitted_at": ago(minutes)}
+    return {"user": BOT, "body": body, "state": "COMMENTED", "commit_id": commit, "submitted_at": ago(minutes),
+            "html_url": link(minutes)}
 
 
 def comment(body, minutes, user=OWNER, **change):
@@ -45,8 +50,9 @@ def comment(body, minutes, user=OWNER, **change):
             "html_url": f"https://github.com/octo/demo/pull/1#issuecomment-{minutes}", **change}
 
 
-def panel(minutes=1, head=HEAD, target="main", user=OWNER, top=""):
-    return comment(f"{top}Panel review\n\n- Head: `{head}`\n- Target: `{target}`\n\nNo findings.", minutes, user)
+def panel(minutes=1, head=HEAD, target="main", user=OWNER, top="", answers=()):
+    rest = "".join(f"\n- Fixed: {link(answered)}" for answered in answers) or "No findings."
+    return comment(f"{top}Panel review\n\n- Head: `{head}`\n- Target: `{target}`\n\n{rest}", minutes, user)
 
 
 def request(minutes, head=HEAD, user=OWNER, top="", command="review", **change):
@@ -60,6 +66,16 @@ def says(text, minutes, user=BOT):
 def notice(minutes=20, commit=HEAD, top=""):
     return says(f"{top}<!-- approval_notice_start -->\n**Automatic approval withheld**\n\n**Why:** {WHY}\n\n"
                 f"Commit: `{commit[:12]}`.\n<!-- approval_notice_end -->", minutes)
+
+
+def rated(level, minutes=20, title="Add an endpoint"):
+    """CodeRabbit's summary, which keeps its last rating after a push."""
+    return says(f"<strong>Merge Risk:</strong> <strong>{level}</strong> · previous review\n\n"
+                f"<!-- final_review_risk_label\n**Merge Risk:** **🟡 {level}** · up to `bbbbb`\n-->\n\n"
+                f"| Title check | Passed | The title '{title}' names the change. |", minutes)
+
+
+LOW = rated("Low", 90)
 
 
 def run(minutes, conclusion="success", summary="Result: Success - Review completed", title="Finished", **change):
@@ -91,7 +107,7 @@ RETARGETED = [{"event": "base_ref_changed", "created_at": ago(30)}]
 
 
 class ApprovalTest(unittest.TestCase):
-    def ask(self, verdicts=(), records=(), runs=(), *, earlier=(), author=OWNER, timeline=(), decision=None,
+    def ask(self, verdicts=(), records=(), runs=(), *, earlier=(), author=HUMAN, timeline=(), decision=None,
             later=None, error=None, repo="octo/demo", slow=0, commits=(OLD, HEAD), posted=None, **pull):
         pull = {"state": "OPEN", "isDraft": False, "headRefOid": HEAD, "baseRefName": "main",
                 "reviewDecision": decision,
@@ -157,10 +173,9 @@ class ApprovalTest(unittest.TestCase):
         }, timeline=[{"event": "base_ref_changed", "created_at": ago(65)}])
 
     def test_an_approval_does_not_pass_on_its_own(self):
-        contributor = {"author": HUMAN}
         for name, case, more in (
                 ("older head", ([verdict("APPROVED", commit=OLD)], [], REVIEWED), {}),
-                ("another reviewer", ([verdict("APPROVED", by=("User", "stranger"))], [], REVIEWED), contributor),
+                ("another reviewer", ([verdict("APPROVED", by=("User", "stranger"))], [], REVIEWED), {}),
                 ("a user named like the bot", ([verdict("APPROVED", by=("User", "coderabbitai"))], [], REVIEWED), {}),
                 ("carried over by GitHub to a rebased head", ([APPROVED], [], [push(10)]), {}),
                 ("carried over, then reviewed without approving", ([verdict("APPROVED", 50)], [], [run(25)]), {}),
@@ -168,7 +183,7 @@ class ApprovalTest(unittest.TestCase):
                 ("findings in the same second", ([verdict("APPROVED")], [review(20)], REVIEWED), {}),
                 ("while CodeRabbit reviews again", ([APPROVED], [], [*REVIEWED, pending(2)]), {}),
                 ("before a request for changes by the owner",
-                 ([APPROVED, verdict("CHANGES_REQUESTED", 5, by=("User", "octo"))], [], REVIEWED), contributor),
+                 ([APPROVED, verdict("CHANGES_REQUESTED", 5, by=("User", "octo"))], [], REVIEWED), {}),
                 ("GitHub counts another objection", ([APPROVED], [], REVIEWED), {"decision": "CHANGES_REQUESTED"})):
             with self.subTest(name):
                 self.assertNotIn(self.ask(*case, **more)[0], ("APPROVED", "PANEL_COUNTS"))
@@ -190,10 +205,10 @@ class ApprovalTest(unittest.TestCase):
         }, timeline=RETARGETED)
         self.assertEqual(self.ask(*both, [push(40), run(15)], timeline=RETARGETED)[0], "APPROVED")
         mine = verdict("APPROVED", 29, by=("User", "octo"))
-        self.assertEqual(self.ask([mine], [], [run(40)], author=HUMAN, timeline=RETARGETED)[0], "APPROVED")
+        self.assertEqual(self.ask([mine], [], [run(40)], timeline=RETARGETED)[0], "APPROVED")
         # A late approval for the old target doesn't answer a risk that CodeRabbit named for the new one.
         late = [mine, verdict("APPROVED", 20)], [notice(25)], [run(40), run(28)]
-        self.assertEqual(self.ask(*late, author=HUMAN, timeline=RETARGETED)[0], "OWNER_DECIDES")
+        self.assertEqual(self.ask(*late, timeline=RETARGETED)[0], "OWNER_DECIDES")
 
     def test_a_withheld_approval_is_the_owners_decision(self):
         answer, reason = self.ask([], [notice()], REVIEWED)
@@ -214,18 +229,6 @@ class ApprovalTest(unittest.TestCase):
         self.assertEqual(self.ask([early], [notice()], [*REVIEWED, pending(2)])[0], "OWNER_DECIDES")
         self.assertEqual(self.ask([], [notice(commit=OLD)], [push(60)])[0], "NOT_ASKED")
 
-    def test_a_push_does_not_replace_the_owners_decision(self):
-        _, reason = self.ask([], [notice()], REVIEWED)
-        line = f"octo/demo#1 OWNER_DECIDES: {reason}"
-        unavailable = [request(10), REFUSED]
-        for name, stop in (("the posted line", comment(line, 70)), ("the notice", notice(70, OLD))):
-            with self.subTest(name):
-                self.assertEqual(self.ask([], [stop, *unavailable, panel()], [push(60)])[0], "OWNER_DECIDES")
-                self.assertEqual(self.ask([], [stop, *unavailable], [push(60)])[0], "NEEDS_PANEL")
-                self.assertEqual(self.ask([APPROVED], [stop], REVIEWED)[0], "APPROVED")
-        by_a_stranger = [comment(line, 70, STRANGER), *unavailable, panel()]
-        self.assertEqual(self.ask([], by_a_stranger, [push(60)])[0], "PANEL_COUNTS")
-
     def test_an_objection_or_an_unapproved_review_is_not_unavailable(self):
         later = [request(10), REFUSED, panel()]
         self.each("FINDINGS", {
@@ -241,20 +244,20 @@ class ApprovalTest(unittest.TestCase):
     def test_the_owners_approval_settles_a_contributors_head(self):
         mine = verdict("APPROVED", 5, by=("User", "octo"))
         self.each("APPROVED", {"approved": ([mine], [], [push(60)]), "after a withheld approval": (
-            [mine], [notice()], REVIEWED)}, author=HUMAN)
+            [mine], [notice()], REVIEWED)})
         for minutes in (3, 5):  # Later, and in the same second.
-            self.assertEqual(self.ask([mine], [notice(minutes)], REVIEWED, author=HUMAN)[0], "OWNER_DECIDES")
+            self.assertEqual(self.ask([mine], [notice(minutes)], REVIEWED)[0], "OWNER_DECIDES")
         # CodeRabbit posts the notice and ends its check while the script reads GitHub.
         posted = {"records": [notice(0)], "runs": [run(9)]}
         for runs in ([pending(9)], REVIEWED):
-            self.assertEqual(self.ask([mine], [], runs, posted=posted, author=HUMAN)[0], "BLOCKED")
+            self.assertEqual(self.ask([mine], [], runs, posted=posted)[0], "BLOCKED")
         asked = [request(40), panel()]
         for posted in ({"records": [*asked, notice(0)]}, {"runs": [run(31)]}):
             self.assertEqual(self.ask([], asked, [pending(31)], posted=posted)[0], "BLOCKED")
-        self.assertEqual(self.ask([mine], [], [push(60)])[0], "NOT_ASKED")
+        self.assertEqual(self.ask([mine], [], [push(60)], author=OWNER)[0], "NEEDS_PANEL")
         before = verdict("APPROVED", 35, by=("User", "octo"))
-        self.assertEqual(self.ask([before], [], [push(60)], author=HUMAN, timeline=RETARGETED)[0], "NOT_ASKED")
-        self.assertEqual(self.ask([mine, verdict("CHANGES_REQUESTED")], [], REVIEWED, author=HUMAN)[0], "FINDINGS")
+        self.assertEqual(self.ask([before], [], [push(60)], timeline=RETARGETED)[0], "NOT_ASKED")
+        self.assertEqual(self.ask([mine, verdict("CHANGES_REQUESTED")], [], REVIEWED)[0], "FINDINGS")
 
     def test_left_out_files_need_a_panel_even_with_an_approval(self):
         marker = f'<!-- final_review_risk_coverage:{{"coveredCommitId":"{HEAD}","pathFiltersExcludedFiles":true}} -->'
@@ -272,17 +275,17 @@ class ApprovalTest(unittest.TestCase):
             "every file filtered on a follow-up": (
                 [APPROVED], [], [*REVIEWED, run(15, "skipped", "Result: Skipped - Path filters excluded 1 file")]),
         }
-        with_panel = {name: (v, [*records, panel()], runs) for name, (v, records, runs) in cases.items()}
+        with_panel = {name: (v, [*records, panel(answers=[25])], runs) for name, (v, records, runs) in cases.items()}
         for author, covered in ((OWNER, "PANEL_COUNTS"), (HUMAN, "OWNER_DECIDES")):
             self.each("NEEDS_PANEL", cases, author=author)
             self.each(covered, with_panel, author=author)
         # The next review reads only what changed since, and its approval doesn't mention the files left out before.
         before = {"earlier": [run(90, summary=PARTIAL)]}
         self.assertEqual(self.ask([APPROVED], [], REVIEWED, **before)[0], "NEEDS_PANEL")
-        self.assertEqual(self.ask([APPROVED], [panel()], REVIEWED, **before)[0], "PANEL_COUNTS")
+        self.assertEqual(self.ask([APPROVED], [panel()], REVIEWED, **before)[0], "OWNER_DECIDES")
         self.assertEqual(self.ask([APPROVED], [], REVIEWED, earlier=[run(90)])[0], "APPROVED")
 
-    def test_a_panel_stands_in_when_no_review_started(self):
+    def test_a_contributors_panel_leaves_it_to_the_owner(self):
         # What CodeRabbit says instead of a review doesn't matter, so any of these behaves the same.
         cases = {
             "no answer": ([], [request(4)], [push(60)]),
@@ -294,7 +297,6 @@ class ApprovalTest(unittest.TestCase):
         }
         with_panel = {name: (v, [*records, panel()], runs) for name, (v, records, runs) in cases.items()}
         self.each("NEEDS_PANEL", cases)
-        self.each("PANEL_COUNTS", with_panel)
         for author in (HUMAN, {**OWNER, "type": "Bot"}):
             self.each("OWNER_DECIDES", with_panel, author=author)
 
@@ -323,22 +325,106 @@ class ApprovalTest(unittest.TestCase):
             "another command": request(16, command="reviews remaining?"),
         }.items()})
         self.assertEqual(self.ask([], [request(35), panel()], [push(60)], timeline=RETARGETED)[0], "NOT_ASKED")
-        self.assertEqual(self.ask([], [request(16, user=HUMAN)], [push(60)], author=HUMAN)[0], "NEEDS_PANEL")
+        for asker in (OWNER, HUMAN):
+            self.assertEqual(self.ask([], [request(16, user=asker)], [push(60)])[0], "NEEDS_PANEL")
 
     def test_only_the_owners_panel_of_this_head_and_target_counts(self):
         body = panel()["body"]
-        self.each("NEEDS_PANEL", {name: ([], [request(16), made], [push(60)]) for name, made in {
+        self.each("NEEDS_PANEL", {name: ([], [made], [push(60)]) for name, made in {
+            "none": comment("Thanks.", 1),
             "older head": panel(head=OLD),
             "another target": panel(target="release"),
             "by a contributor": panel(user=HUMAN),
             "another first line": comment(body.replace("Panel review", "Fallback review"), 1),
             "a third field on top": comment(body.replace("\n- Head", f"\n- Head: `{OLD}`\n- Head"), 1),
-        }.items()})
-        self.assertEqual(self.ask([], [panel(35), request(16)], [push(60)], timeline=RETARGETED)[0], "NEEDS_PANEL")
+        }.items()}, author=OWNER)
+        self.assertEqual(self.ask([], [panel(35)], [push(60)], author=OWNER, timeline=RETARGETED)[0], "NEEDS_PANEL")
         made = panel(2, top="> [!NOTE]\n> For the owner\n\n")
-        answer, reason = self.ask([], [request(16), panel(3), made, panel(1, OLD)], [push(60)])
+        answer, reason = self.ask([], [panel(3), made, panel(1, OLD)], [push(60)], author=OWNER)
         self.assertEqual(answer, "PANEL_COUNTS")
         self.assertIn(made["html_url"], reason)
+
+    def test_the_owners_own_pr_needs_a_panel_and_not_coderabbit(self):
+        objection = verdict("CHANGES_REQUESTED", 90, OLD)
+        self.each("PANEL_COUNTS", {
+            "never asked": ([], [panel()], []),
+            "just asked": ([], [request(2), panel()], [push(60)]),
+            "refused": ([], [request(10), REFUSED, panel()], [push(60)]),
+            "a review that never ended": ([], [request(70), panel()], [pending(70)]),
+            "finished without approving": ([], [LOW, panel()], REVIEWED),
+            "findings that the panel answers": ([], [LOW, review(20), review(8), panel(answers=[20, 8])], REVIEWED),
+            "a stranger objects": ([verdict("CHANGES_REQUESTED", 5, by=("User", "stranger"))], [panel()], []),
+        }, author=OWNER)
+        self.each("PANEL_COUNTS", {
+            "an objection to an older head": ([objection], [panel(answers=[90])], [push(60)]),
+            "an objection to a commit that is gone": (
+                [{**objection, "commit": None}], [panel(answers=[90])], [push(60)]),
+        }, author=OWNER, decision="CHANGES_REQUESTED")
+        self.assertEqual(self.ask([APPROVED], [], REVIEWED, author=OWNER)[0], "APPROVED")
+        self.assertEqual(self.ask([APPROVED], [panel(28), review(25)], REVIEWED, author=OWNER)[0], "APPROVED")
+        self.assertEqual(self.ask([], [LOW, review(10, body=""), panel()], REVIEWED, author=OWNER)[0], "PANEL_COUNTS")
+        self.assertEqual(self.ask([], [review()], REVIEWED, author=OWNER)[0], "NEEDS_PANEL")
+        plain = review(10, "Executing it twice overwrites the output.")
+        self.assertEqual(self.ask([APPROVED], [plain], REVIEWED, author=OWNER)[0], "NEEDS_PANEL")
+        old_target = [], [LOW, panel()], [run(40)]
+        self.assertEqual(self.ask(*old_target, author=OWNER, timeline=RETARGETED)[0], "PANEL_COUNTS")
+
+    def test_a_panel_answers_only_what_it_links(self):
+        by_someone = verdict("CHANGES_REQUESTED", 90, OLD, by=("User", "someone"))
+        self.each("FINDINGS", {
+            "findings after the panel": ([], [panel(20), review(10)], REVIEWED),
+            "findings while the panel was being written": ([], [review(10), panel(9)], REVIEWED),
+            "one of two": ([], [review(20), review(8), panel(answers=[20])], REVIEWED),
+            "an approval with comments": (
+                [APPROVED], [{**review(20), "state": "APPROVED"}, review(10), panel(answers=[10])], REVIEWED),
+            "a longer number": ([], [review(1), panel(answers=[12])], REVIEWED),
+            "in another format": ([], [review(10, "Executing it twice overwrites the output."), panel()], REVIEWED),
+            "before an approval that left files out": (
+                [APPROVED], [review(25), panel()], [push(60), run(30, summary=PARTIAL)]),
+        }, author=OWNER)
+        self.each("FINDINGS", {
+            "an objection to this head": ([verdict("CHANGES_REQUESTED", 20)], [panel(answers=[20])], REVIEWED),
+            "an objection to an older head": ([verdict("CHANGES_REQUESTED", 90, OLD)], [panel()], [push(60)]),
+            "someone whose account is gone": (
+                [verdict("CHANGES_REQUESTED", 90, OLD), {**verdict("CHANGES_REQUESTED", 5), "author": None}],
+                [panel(answers=[90])], [push(60)]),
+            "an objection without a panel": ([verdict("CHANGES_REQUESTED", 90, OLD)], [], [push(60)]),
+            "a person": ([by_someone], [panel()], [push(60)]),
+            "a person and CodeRabbit": (
+                [by_someone, verdict("CHANGES_REQUESTED", 95, OLD)], [panel(answers=[90, 95])], [push(60)]),
+            "someone GitHub doesn't list": ([], [panel()], [push(60)]),
+        }, author=OWNER, decision="CHANGES_REQUESTED")
+        self.assertEqual(self.ask([], [panel()], [push(60), pending(9)], author=OWNER)[0], "WAITING")
+
+    def test_a_risk_on_the_owners_pr_is_the_owners_decision(self):
+        for level, expected in (("Minimal", "PANEL_COUNTS"), ("Low", "PANEL_COUNTS"), ("Moderate", "OWNER_DECIDES"),
+                                ("High", "OWNER_DECIDES"), ("Severe", "OWNER_DECIDES")):
+            with self.subTest(level):
+                summary = rated(level, title="Cover Merge Risk: Low, **Merge Risk:** **Low**")
+                self.assertEqual(self.ask([], [summary, panel()], [push(10)], author=OWNER)[0], expected)
+        unmarked = says("**Merge Risk:** **🔵 Low** · up to `bbbbb`", 20)
+        self.assertEqual(self.ask([], [unmarked, panel()], REVIEWED, author=OWNER)[0], "OWNER_DECIDES")
+        risky = rated("Moderate")
+        self.each("OWNER_DECIDES", {
+            "after its findings were answered": ([], [risky, review(), panel(answers=[20])], REVIEWED),
+            "rated low before": ([], [LOW, risky, panel()], REVIEWED),
+            "two ratings at once": ([], [rated("High", 20), rated("Low", 20), panel()], REVIEWED),
+            "reviewed, and no rating to be found": ([], [panel()], REVIEWED),
+            "only a review shows that it was reviewed": ([], [review(commit=OLD), panel()], []),
+            "an approval that newer findings overruled": (
+                [APPROVED], [risky, review(10), panel(answers=[10])], REVIEWED),
+            "an approval that CodeRabbit took back": ([APPROVED], [LOW, notice(5), panel()], REVIEWED),
+            "a notice older than an overruled approval": (
+                [APPROVED], [LOW, notice(25), review(10), panel(answers=[10])], REVIEWED),
+        }, author=OWNER)
+        self.assertEqual(self.ask([], [rated("Moderate", 90), LOW, rated("Low", 20), panel()], REVIEWED,
+                                  author=OWNER)[0], "PANEL_COUNTS")
+        self.assertEqual(self.ask([APPROVED], [risky], REVIEWED, author=OWNER)[0], "APPROVED")
+        for asked_last in (risky, notice()):  # The owner decides once, after the panel.
+            self.assertEqual(self.ask([], [asked_last], REVIEWED, author=OWNER)[0], "NEEDS_PANEL")
+        self.assertIn(WHY, self.ask([], [LOW, notice(), panel()], REVIEWED, author=OWNER)[1])
+        by_a_stranger = comment(risky["body"], 5, STRANGER)
+        self.assertEqual(self.ask([], [LOW, by_a_stranger, panel()], REVIEWED, author=OWNER)[0], "PANEL_COUNTS")
 
     def test_a_check_for_another_pr_is_ignored(self):
         other = run(30, details_url="https://app.coderabbit.ai/change-stack/octo/demo/pull/10")
@@ -369,7 +455,8 @@ class ApprovalTest(unittest.TestCase):
         blocks = [block.strip() + "\n" for block in shown.replace("`TARGET_BRANCH`", "`main`").split("```")]
         asked, made = (next(b.removeprefix("text\n") for b in blocks if text in b)
                        for text in ("text\n@coderabbitai review", "text\nPanel review"))
-        self.assertEqual(self.ask([], [comment(asked, 16), comment(made, 1)], [push(60)])[0], "PANEL_COUNTS")
+        self.assertEqual(self.ask([], [comment(asked, 2)], [push(60)])[0], "WAITING")
+        self.assertEqual(self.ask([], [comment(made, 1)], [push(60)], author=OWNER)[0], "PANEL_COUNTS")
 
     def test_the_guides_command_fails_closed(self):
         block = next(b for b in GUIDE.split("```") if "contents/.github" in b).removeprefix("sh\n")
