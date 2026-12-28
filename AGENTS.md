@@ -64,6 +64,6 @@ Run `make verify` to match the Linux CI job with stable Go. If you changed `.git
 
 ## Review and merge
 
-Follow the [review routine](.github/review/README.md) for every pull request. Merge a pull request only when its author explicitly asks. Before merging into `main`, [check CodeRabbit's answer](.github/review/README.md#check-the-answer). The owner's merge skips the approval rule without a prompt, so GitHub won't stop you. Never submit an approving review, and never post `@coderabbitai approve` or `@coderabbitai resolve`. An approval comes from CodeRabbit or the owner. Merge by rebase, so `main` stays linear.
+Follow the [review routine](.github/review/README.md) for every pull request. Merge a pull request only when its author explicitly asks. For the owner's own pull requests, the owner's standing instruction counts. Before merging into `main`, [check the answer](.github/review/README.md#check-the-answer). The owner's merge skips the approval rule without a prompt, so GitHub won't stop you. Never submit an approving review, and never post `@coderabbitai approve` or `@coderabbitai resolve`. An approval comes from CodeRabbit or the owner. Merge by rebase, so `main` stays linear.
 
 Authentication, access control and destructive cleanup need a fresh security review before use.
