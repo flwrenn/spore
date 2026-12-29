@@ -18,8 +18,11 @@ func (c *Controller) Reconcile(ctx context.Context) error {
 		return err
 	}
 	var events []string
+	quarantine := false
 	for _, job := range s.Active {
-		if job.Phase != "cleaning" && job.Phase != "quarantined" {
+		if job.Phase == "quarantined" {
+			quarantine = true
+		} else if job.Phase != "cleaning" {
 			continue
 		}
 		a := c.saved.Reservations[hosts.AttemptID(job.ID)]
@@ -29,13 +32,12 @@ func (c *Controller) Reconcile(ctx context.Context) error {
 		case !worker && !disk:
 			events = append(events, "cleanup "+job.ID+" ok")
 		case worker != disk && job.Phase == "cleaning":
+			quarantine = true
 			events = append(events, "cleanup "+job.ID+" failed")
 		}
 	}
-	if len(events) > 0 {
-		if err := c.record(events...); err != nil {
-			return err
-		}
+	if err := c.record(quarantine, events...); err != nil {
+		return err
 	}
 	c.needsReconcile = false
 	return nil
@@ -43,7 +45,10 @@ func (c *Controller) Reconcile(ctx context.Context) error {
 
 type inventory struct {
 	hosts.Inventory
+	pendingReply             hosts.AttemptID
 	workerClaims, diskClaims map[hosts.AttemptID]int
+	legacyWorkers            map[hosts.WorkerID]bool
+	legacyDisks              map[hosts.WorkspaceID]bool
 }
 
 func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inventory, error) {
@@ -55,7 +60,11 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 	if err != nil {
 		return inventory{}, err
 	}
-	inv := inventory{present, claims(present.Workers), claims(present.Workspaces)}
+	inv := inventory{
+		Inventory:    present,
+		workerClaims: claims(present.Workers),
+		diskClaims:   claims(present.Workspaces),
+	}
 	for _, job := range s.Waiting {
 		id := hosts.AttemptID(job.ID)
 		if _, ok := issued[id]; ok || inv.workerClaims[id]+inv.diskClaims[id] != 0 {
@@ -79,6 +88,14 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 		if err := inv.check(a); err != nil {
 			return inventory{}, err
 		}
+		if !kept {
+			if inv.legacyWorkers == nil {
+				inv.legacyWorkers = make(map[hosts.WorkerID]bool)
+				inv.legacyDisks = make(map[hosts.WorkspaceID]bool)
+			}
+			inv.legacyWorkers[a.Worker] = true
+			inv.legacyDisks[a.Workspace] = true
+		}
 	}
 	// Provision saves each reply before the next request. Only the first
 	// unconfirmed attempt can already have a worker or disk.
@@ -95,6 +112,7 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 			if !ok || pending > 1 || !c.saved.validAllocation(id, reply) {
 				return inventory{}, fmt.Errorf("pending job %q: %w", id, hosts.ErrOwnership)
 			}
+			inv.pendingReply = id
 			a = &reply
 		} else if issued[id] != *a {
 			return inventory{}, fmt.Errorf("confirmed job %q: %w", id, hosts.ErrOwnership)
@@ -108,7 +126,8 @@ func (c *Controller) inventory(ctx context.Context, s scheduler.Snapshot) (inven
 
 func (inv inventory) check(a hosts.Allocation) error {
 	id := a.Attempt
-	if conflict(inv.Workers, a.Worker, id, inv.workerClaims[id]) ||
+	if inv.legacyWorkers[a.Worker] || inv.legacyDisks[a.Workspace] ||
+		conflict(inv.Workers, a.Worker, id, inv.workerClaims[id]) ||
 		conflict(inv.Workspaces, a.Workspace, id, inv.diskClaims[id]) {
 		return fmt.Errorf("allocation for %q: %w", id, hosts.ErrOwnership)
 	}
