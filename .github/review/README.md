@@ -74,7 +74,7 @@ The owner can say "merge without review" for their own pull request. The require
 
 ## Run the panel
 
-1. Have reviewers from at least two model providers try to break the whole diff, from the merge base to the head. Count only findings that a run proves. The owner's agents use the `interrogate` skill and ask each reviewer for a score out of 10.
+1. Have reviewers from at least two model providers try to break the whole diff, from the merge base to the head. They also read every commit in it, because each one lands on `main`. Count only findings that a run proves. The owner's agents use the `interrogate` skill and ask each reviewer for a score out of 10.
 2. If a provider is unavailable, continue with the others and name the missing one. With fewer than two providers left, don't post a panel review. Ask the owner.
 3. Post the result as a new comment from the owner's account. Start the comment with these lines, then leave a blank line.
 
