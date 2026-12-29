@@ -25,7 +25,7 @@ Post a new comment with exactly this text from the author's or the owner's accou
 - Head: `FULL_HEAD_SHA`
 ```
 
-Request it once for a head, not for each push. On the owner's pull request, once is enough for all heads. If it has no review available, go on without it. If its review has started, the script waits for it for up to 30 minutes. Handle what it finds like a finding of the panel, and link its review in the panel review. If it last rated the merge risk above low, the owner decides, even after its findings are fixed. The summary comment shows that rating as **Merge Risk**. It stands until CodeRabbit rates the pull request low or minimal, or approves the head.
+Request it once for a head, not for each push. On the owner's pull request, once is enough for all heads, unless the target branch changes. If it has no review available, go on without it. If its review has started, the script waits for it for up to 30 minutes. Handle what it finds like a finding of the panel, and link its review in the panel review. If it last rated the merge risk above low, the owner decides, even after its findings are fixed. The summary comment shows that rating as **Merge Risk**. It stands until CodeRabbit rates the pull request low or minimal, or approves the head.
 
 ### If you are not the owner
 
@@ -92,8 +92,8 @@ The owner can say "merge without review" for their own pull request. The require
 
 ### Check the fixes
 
-A panel covers one head, so a push needs a new comment. It doesn't need a new panel.
+A panel covers one head and one target, so a push or a change of target needs a new comment. It doesn't need a new panel.
 
-1. Have a reviewer that wrote none of the change read what was pushed since the head that the panel covered, and try to break it. If the push goes beyond fixing findings, run the whole panel again.
-2. A rebase that changed only the commit IDs needs no reviewer. To prove that, `git range-diff` must show `=` for every commit. It ignores what binary files contain, so this holds only when `git log --numstat TARGET..HEAD` shows no file with `-` for its line counts.
-3. Post the panel review again for the new head. Name the earlier head, the reviewer and what it found, or paste the output that proves the rebase.
+1. Have a reviewer that wrote none of the change compare every commit between the target and the head with what the panel read, and try to break each difference. Do this after a rebase too. `git range-diff` helps, but it leaves out merge commits and what binary files contain.
+2. If the differences go beyond fixing findings, run the whole panel again.
+3. Post the panel review again. Name the earlier head and target, the reviewer and what it found.
